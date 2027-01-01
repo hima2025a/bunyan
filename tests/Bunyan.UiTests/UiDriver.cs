@@ -202,13 +202,26 @@ public sealed class UiDriver : IDisposable
         WaitForElement(window, automationId).AsButton().Invoke();
 
     /// <summary>
-    /// يغلق نافذة بعينها ويتحقق أن التطبيق ما زال يعمل وأن بقية النوافذ لم تُغلق معها.
-    /// غلق نافذة إدارة يجب ألا يُنهي الجلسة؛ إن حدث ذلك فالرسالة تسمّي النافذة والسبب.
+    /// يغلق نافذة بعينها بـWindowPattern (WM_CLOSE إلى مقبضها هي)، لا بضغط زر الإغلاق في شريط العنوان:
+    /// ضغط الزر عبر UIA قد يُوجَّه إلى نافذة المالك فيُغلق التطبيق كله بدل الشاشة.
+    /// ويتحقق بعدها أن التطبيق ما زال يعمل وأن بقية النوافذ لم تُغلق معها.
     /// </summary>
     public void Close(Window window)
     {
         var title = SafeName(window);
-        window.Close();
+
+        if (window.Patterns.Window.TryGetPattern(out var pattern))
+        {
+            pattern.Close();
+        }
+        else if (window.TitleBar?.CloseButton is { } button)
+        {
+            button.Invoke();
+        }
+        else
+        {
+            throw new InvalidOperationException($"النافذة «{title}» لا تدعم الإغلاق عبر UIA.");
+        }
 
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < deadline)
@@ -220,7 +233,7 @@ public sealed class UiDriver : IDisposable
 
         if (_application.HasExited)
             throw new InvalidOperationException(
-                $"إغلاق النافذة «{title}» أنهى التطبيق كله. " + Environment.NewLine + CollectDiagnostics());
+                $"إغلاق النافذة «{title}» أنهى التطبيق كله." + Environment.NewLine + CollectDiagnostics());
 
         Console.WriteLine($"[ui] أُغلقت النافذة «{title}»");
     }

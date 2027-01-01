@@ -20,7 +20,7 @@ public partial class MainWindow : Window
         _services = services;
 
         // تشخيص: أي شيء يُغلق الشاشة الرئيسية يُكتب في السجل مع مسار النداء.
-        Closing += (_, _) => UiLog.Write("طلب إغلاق الشاشة الرئيسية" + Environment.NewLine + Environment.StackTrace);
+        Closing += (_, _) => UiLog.Write($"طلب إغلاق الشاشة الرئيسية (شاشات مفتوحة: {OwnedWindows.Count})" + Environment.NewLine + Environment.StackTrace);
 
         var user = services.GetRequiredService<IUserContext>();
         ProjectsButton.Visibility = user.Has(Permission.ManageMasterData) || user.Has(Permission.ViewAccounting)
