@@ -36,7 +36,7 @@ jobs:
           Get-ChildItem publish/wwwroot | Select-Object Name, Length | Format-Table | Out-String | Write-Host
           Get-ChildItem publish | Select-Object Name, Length | Format-Table | Out-String | Write-Host
 
-      - name: تشغيل فعلي: الصفحة والتجهيز والدخول وواجهة API
+      - name: "تشغيل فعلي — الصفحة والتجهيز والدخول وواجهة API"
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
