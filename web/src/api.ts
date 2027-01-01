@@ -168,6 +168,10 @@ export type Project = {
   documentCount: number;
 };
 
+export type Account = { id: string; code: string; name: string; isPostable: boolean };
+
+export type SaveAccount = { code: string; name: string; isPostable: boolean };
+
 export type Party = {
   id: string; kind: number; code: string; name: string;
   phone: string | null; taxNumber: string | null; address: string | null; isActive: boolean;
@@ -270,6 +274,11 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  accounts: () => request<Account[]>('/api/accounts'),
+  createAccount: (body: SaveAccount) => request<Account>('/api/accounts', { method: 'POST', body: JSON.stringify(body) }),
+  updateAccount: (id: string, body: SaveAccount) =>
+    request<Account>(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   parties: (kind?: number) => request<Party[]>(`/api/parties${kind === undefined ? '' : `?kind=${kind}`}`),
   createParty: (body: SaveParty) => request<Party>('/api/parties', { method: 'POST', body: JSON.stringify(body) }),

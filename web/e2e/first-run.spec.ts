@@ -264,6 +264,15 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('nav-audit').click();
   await expect(page.getByTestId('audit-table')).toContainText('Project');
 
+  // 6.07) دليل الحسابات: إضافة حساب جديد يظهر في الدليل
+  await page.getByTestId('nav-accounts').click();
+  await page.getByTestId('account-code').fill('3100');
+  await page.getByTestId('account-name').fill('أرصدة افتتاحية');
+  await page.getByTestId('account-create').click();
+  await expect(page.getByTestId('account-row-3100')).toContainText('أرصدة افتتاحية');
+  await page.getByTestId('account-toggle-3100').click();
+  await expect(page.getByTestId('account-row-3100')).toContainText('موقوف');
+
   // 6.1) شاشة النسخ الاحتياطي: تُظهر مكان النسخ على الجهاز وتُنشئ نسخة فعلية
   await page.getByTestId('nav-backup').click();
   await expect(page.getByTestId('backup-folder')).toContainText('BUNYAN Backups');

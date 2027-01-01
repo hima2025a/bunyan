@@ -48,6 +48,8 @@ public enum AuditAction
     BackupRestored = 42,
     PartyCreated = 43,
     PartyUpdated = 44,
+    AccountCreated = 45,
+    AccountUpdated = 46,
 }
 
 /// <summary>

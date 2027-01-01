@@ -7,10 +7,10 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -173,6 +173,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
     { id: 'parties', label: 'العملاء والمقاولون', permission: P.ViewAccounting },
+    { id: 'accounts', label: 'دليل الحسابات', permission: P.ViewAccounting },
     { id: 'backup', label: 'النسخ الاحتياطي', permission: P.ManageMasterData },
   ];
 
@@ -223,6 +224,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
         {screen === 'parties' && <PartiesScreen canManage={can(P.ManageMasterData)} />}
+        {screen === 'accounts' && <AccountsScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'backup' && <BackupScreen />}
       </main>
     </div>
@@ -2212,6 +2214,91 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
                   <button data-testid={`party-toggle-${party.code}`} onClick={() => toggle(party)}>
                     {party.isActive ? 'إيقاف' : 'تنشيط'}
                   </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+/// دليل الحسابات: إضافة حساب، تعديل الاسم، وإيقاف الترحيل عليه. لا حذف.
+function AccountsScreen({ canManage }: { canManage: boolean }) {
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    setAccounts(await api.accounts());
+  }, []);
+
+  useEffect(() => { void load().catch((e: ApiError) => setError(e.message)); }, [load]);
+
+  async function create() {
+    setError(''); setMessage('');
+    try {
+      const account = await api.createAccount({ code, name, isPostable: true });
+      setMessage(`تم إضافة الحساب ${account.code} — ${account.name}`);
+      setCode(''); setName('');
+      await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  async function save(account: Account, nextName: string, isPostable: boolean) {
+    setError(''); setMessage('');
+    try {
+      await api.updateAccount(account.id, { code: account.code, name: nextName, isPostable });
+      setMessage(`تم تحديث الحساب ${account.code}`);
+      await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  return (
+    <section>
+      <h2>دليل الحسابات</h2>
+      {canManage && (
+        <div className="row">
+          <label>الكود<input data-testid="account-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
+          <label>الاسم<input data-testid="account-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <button data-testid="account-create" onClick={create}>إضافة حساب</button>
+        </div>
+      )}
+      {message && <p data-testid="account-message">{message}</p>}
+      {error && <p className="error" data-testid="account-error">{error}</p>}
+
+      <table data-testid="account-table">
+        <thead>
+          <tr><th>الكود</th><th>الاسم</th><th>الترحيل</th><th /></tr>
+        </thead>
+        <tbody>
+          {accounts.map((account) => (
+            <tr key={account.id} data-testid={`account-row-${account.code}`}>
+              <td>{account.code}</td>
+              <td>{account.name}</td>
+              <td>{account.isPostable ? 'يُرحَّل عليه' : 'موقوف'}</td>
+              <td>
+                {canManage && (
+                  <>
+                    <button
+                      data-testid={`account-rename-${account.code}`}
+                      onClick={() => {
+                        const next = window.prompt('الاسم الجديد للحساب', account.name);
+                        if (next) void save(account, next, account.isPostable);
+                      }}
+                    >
+                      تعديل الاسم
+                    </button>
+                    <button
+                      data-testid={`account-toggle-${account.code}`}
+                      onClick={() => save(account, account.name, !account.isPostable)}
+                    >
+                      {account.isPostable ? 'إيقاف الترحيل' : 'تشغيل الترحيل'}
+                    </button>
+                  </>
                 )}
               </td>
             </tr>

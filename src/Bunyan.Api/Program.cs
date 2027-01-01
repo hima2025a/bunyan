@@ -41,6 +41,7 @@ builder.Services.AddScoped<IClosingService, ClosingService>();
 builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IPartyService, PartyService>();
+builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -178,6 +179,16 @@ app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => sessio
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : "يجب تسجيل الدخول أولًا.",
     }, statusCode: 401));
+
+// ---------- دليل الحسابات ----------
+app.MapGet("/api/accounts", (IAccountService accounts, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await accounts.ListAsync(ct))));
+
+app.MapPost("/api/accounts", (SaveAccountRequest request, IAccountService accounts, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await accounts.CreateAsync(request, ct))));
+
+app.MapPut("/api/accounts/{id:guid}", (Guid id, SaveAccountRequest request, IAccountService accounts, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await accounts.UpdateAsync(id, request, ct))));
 
 // ---------- العملاء والمقاولون ----------
 app.MapGet("/api/parties", (int? kind, IPartyService parties, CancellationToken ct) =>
