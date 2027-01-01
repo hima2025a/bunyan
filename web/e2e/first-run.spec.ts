@@ -278,6 +278,19 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('account-row-3100')).toContainText('أرصدة افتتاحية');
   await page.getByTestId('account-toggle-3100').click();
   await expect(page.getByTestId('account-row-3100')).toContainText('موقوف');
+  // إيقاف الترحيل يُخرجه من قوائم الحسابات القابلة للاستخدام، ثم يُعاد تشغيله ليُستخدم في الرصيد الافتتاحي.
+  await page.getByTestId('account-toggle-3100').click();
+  await expect(page.getByTestId('account-row-3100')).toContainText('يُرحَّل عليه');
+
+  // 6.08) رصيد افتتاحي للعميل: معاينة قيد متوازن ثم ترحيله
+  await page.getByTestId('nav-parties').click();
+  await page.getByTestId('party-opening-CL-1').click();
+  await page.getByTestId('opening-amount').fill('5000');
+  await page.getByTestId('opening-account').selectOption({ label: '3100 — أرصدة افتتاحية' });
+  await page.getByTestId('opening-preview').click();
+  await expect(page.getByTestId('opening-preview-summary')).toContainText('إجمالي مدين');
+  await page.getByTestId('opening-post').click();
+  await expect(page.getByTestId('party-message')).toContainText('تم ترحيل رصيد افتتاحي');
 
   // 6.1) شاشة النسخ الاحتياطي: تُظهر مكان النسخ على الجهاز وتُنشئ نسخة فعلية
   await page.getByTestId('nav-backup').click();
