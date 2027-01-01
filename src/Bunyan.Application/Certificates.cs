@@ -1,0 +1,76 @@
+using Bunyan.Domain;
+
+namespace Bunyan.Application;
+
+public sealed record CertificateLineInput(string Description, string Unit, decimal Quantity, long UnitPrice);
+
+public sealed record CertificateLineView(
+    Guid Id, int SortOrder, string Description, string Unit, decimal Quantity, long UnitPrice, long Amount);
+
+public sealed record CertificateSummary(
+    Guid Id,
+    Guid ProjectId,
+    string ProjectCode,
+    string ProjectName,
+    int Year,
+    long Number,
+    DateOnly PeriodFrom,
+    DateOnly PeriodTo,
+    CertificateStatus Status,
+    long GrossValue,
+    long RetentionValue,
+    long AdvanceValue,
+    long NetValue,
+    int LineCount,
+    Guid? DocumentId);
+
+public sealed record CertificateDetail(
+    Guid Id,
+    Guid ProjectId,
+    string ProjectCode,
+    string ProjectName,
+    int Year,
+    long Number,
+    DateOnly PeriodFrom,
+    DateOnly PeriodTo,
+    CertificateStatus Status,
+    int RetentionBasisPoints,
+    int AdvanceBasisPoints,
+    long GrossValue,
+    long RetentionValue,
+    long AdvanceValue,
+    long NetValue,
+    string? Notes,
+    Guid? DocumentId,
+    IReadOnlyList<CertificateLineView> Lines);
+
+public sealed record CreateCertificateRequest(
+    Guid ProjectId,
+    DateOnly PeriodFrom,
+    DateOnly PeriodTo,
+    int RetentionBasisPoints,
+    int AdvanceBasisPoints,
+    string? Notes,
+    IReadOnlyList<CertificateLineInput> Lines);
+
+public sealed record UpdateCertificateRequest(
+    DateOnly PeriodFrom,
+    DateOnly PeriodTo,
+    int RetentionBasisPoints,
+    int AdvanceBasisPoints,
+    string? Notes,
+    IReadOnlyList<CertificateLineInput> Lines);
+
+/// <summary>
+/// مستخلصات العملاء. التحرير بصلاحية إدارة البيانات الأساسية، والترحيل بصلاحية ترحيل المستندات،
+/// والقراءة بصلاحية عرض الحسابات. كل عملية تُسجَّل في سجل التدقيق.
+/// </summary>
+public interface ICertificateService
+{
+    Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CancellationToken ct = default);
+    Task<CertificateDetail> GetAsync(Guid certificateId, CancellationToken ct = default);
+    Task<CertificateDetail> CreateAsync(CreateCertificateRequest request, CancellationToken ct = default);
+    Task<CertificateDetail> UpdateAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default);
+    Task<CertificateDetail> ApproveAsync(Guid certificateId, CancellationToken ct = default);
+    Task<CertificateDetail> PostAsync(Guid certificateId, Guid operationId, CancellationToken ct = default);
+}

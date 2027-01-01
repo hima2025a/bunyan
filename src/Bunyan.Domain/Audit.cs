@@ -21,6 +21,10 @@ public enum AuditAction
     ProjectCreated = 15,
     ProjectUpdated = 16,
     ProjectStatusChanged = 17,
+    CertificateCreated = 18,
+    CertificateUpdated = 19,
+    CertificateApproved = 20,
+    CertificatePosted = 21,
 }
 
 /// <summary>

@@ -1,0 +1,276 @@
+using Bunyan.Application;
+using Bunyan.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bunyan.Infrastructure;
+
+/// <summary>
+/// مستخلص العميل: يُحرَّر ويُعتمد ثم يُرحَّل عبر PostingService نفسه، فلا مسار محاسبي ثانٍ.
+/// القيد: مدينون بالصافي + محتجز لدى العملاء بالمحتجز + دفعات مقدمة بالاسترداد = إيرادات بالإجمالي.
+/// </summary>
+public sealed class CertificateService(
+    BunyanDbContext db, IAuthorizer authorizer, IUserContext session, IAuditLog audit,
+    IPostingService posting) : ICertificateService
+{
+    public const string ReceivableAccountCode = "1210";
+    public const string RetentionAccountCode = "1230";
+    public const string AdvanceAccountCode = "2130";
+    public const string RevenueAccountCode = "4100";
+
+    private Guid CompanyId => session.CompanyId
+        ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
+
+    public async Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var query = from certificate in db.Certificates.AsNoTracking()
+                    join project in db.Projects.AsNoTracking() on certificate.ProjectId equals project.Id
+                    where certificate.CompanyId == CompanyId
+                    orderby certificate.Year descending, certificate.Number descending
+                    select new { certificate, project };
+
+        if (projectId is { } id)
+            query = query.Where(x => x.certificate.ProjectId == id);
+
+        var rows = await query.ToListAsync(ct);
+        var counts = await db.CertificateLines.AsNoTracking()
+            .Where(l => l.CompanyId == CompanyId)
+            .GroupBy(l => l.CertificateId)
+            .Select(g => new { CertificateId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.CertificateId, x => x.Count, ct);
+
+        return rows.Select(x => new CertificateSummary(
+            x.certificate.Id, x.certificate.ProjectId, x.project.Code, x.project.Name,
+            x.certificate.Year, x.certificate.Number, x.certificate.PeriodFrom, x.certificate.PeriodTo,
+            x.certificate.Status, x.certificate.GrossValue, x.certificate.RetentionValue,
+            x.certificate.AdvanceValue, x.certificate.NetValue,
+            counts.GetValueOrDefault(x.certificate.Id), x.certificate.DocumentId)).ToList();
+    }
+
+    public async Task<CertificateDetail> GetAsync(Guid certificateId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+        var certificate = await LoadAsync(certificateId, tracking: false, ct);
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == certificate.ProjectId, ct);
+        return ToDetail(certificate, project);
+    }
+
+    public async Task<CertificateDetail> CreateAsync(CreateCertificateRequest request, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ManageMasterData);
+
+        var project = await db.Projects.AsNoTracking()
+            .SingleOrDefaultAsync(p => p.CompanyId == CompanyId && p.Id == request.ProjectId, ct)
+            ?? throw new BunyanException(BunyanError.NotFound, "المشروع غير موجود.");
+
+        if (project.Status == ProjectStatus.Closed)
+            throw new BunyanException(BunyanError.ProjectClosed, "المشروع مغلق، لا يُصدر له مستخلص.");
+
+        var lines = BuildLines(request.Lines);
+        var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines);
+        if (problems.Count > 0)
+            throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
+
+        if (await db.Certificates.AnyAsync(c => c.CompanyId == CompanyId && c.ProjectId == project.Id
+                && c.Status != CertificateStatus.Cancelled
+                && c.PeriodFrom <= request.PeriodTo && request.PeriodFrom <= c.PeriodTo, ct))
+            throw new BunyanException(BunyanError.InvalidRequest, "توجد فترة مستخلص متداخلة لنفس المشروع.");
+
+        var year = request.PeriodTo.Year;
+        var number = await db.Certificates
+            .Where(c => c.CompanyId == CompanyId && c.Year == year)
+            .MaxAsync(c => (long?)c.Number, ct) ?? 0;
+
+        var certificate = new Certificate
+        {
+            CompanyId = CompanyId,
+            ProjectId = project.Id,
+            Year = year,
+            Number = number + 1,
+            PeriodFrom = request.PeriodFrom,
+            PeriodTo = request.PeriodTo,
+            RetentionBasisPoints = request.RetentionBasisPoints,
+            AdvanceBasisPoints = request.AdvanceBasisPoints,
+            Notes = request.Notes,
+            Status = CertificateStatus.Draft,
+        };
+
+        certificate.Lines = lines;
+        Apply(certificate, lines);
+        db.Certificates.Add(certificate);
+        await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.CertificateCreated, "Certificate", certificate.Id,
+            $"{project.Code} مستخلص {certificate.Year}/{certificate.Number} بإجمالي {certificate.GrossValue}"), ct);
+
+        return ToDetail(certificate, project);
+    }
+
+    public async Task<CertificateDetail> UpdateAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ManageMasterData);
+
+        var certificate = await LoadAsync(certificateId, tracking: true, ct);
+        if (certificate.Status != CertificateStatus.Draft)
+            throw new BunyanException(BunyanError.CertificateNotEditable, "المستخلص ليس مسودة، لا يُعدّل.");
+
+        var lines = BuildLines(request.Lines);
+        var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines);
+        if (problems.Count > 0)
+            throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
+
+        certificate.PeriodFrom = request.PeriodFrom;
+        certificate.PeriodTo = request.PeriodTo;
+        certificate.RetentionBasisPoints = request.RetentionBasisPoints;
+        certificate.AdvanceBasisPoints = request.AdvanceBasisPoints;
+        certificate.Notes = request.Notes;
+
+        db.CertificateLines.RemoveRange(certificate.Lines);
+        certificate.Lines = lines;
+        Apply(certificate, lines);
+
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(AuditAction.CertificateUpdated, "Certificate", certificate.Id,
+            $"مستخلص {certificate.Year}/{certificate.Number} بإجمالي {certificate.GrossValue}"), ct);
+
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == certificate.ProjectId, ct);
+        return ToDetail(certificate, project);
+    }
+
+    public async Task<CertificateDetail> ApproveAsync(Guid certificateId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ManageMasterData);
+
+        var certificate = await LoadAsync(certificateId, tracking: true, ct);
+        if (!CertificateRules.CanMove(certificate.Status, CertificateStatus.Approved))
+            throw new BunyanException(BunyanError.CertificateNotEditable, "لا يمكن اعتماد المستخلص في حالته الحالية.");
+        if (certificate.Lines.Count == 0)
+            throw new BunyanException(BunyanError.InvalidRequest, "المستخلص بلا بنود، لا يُعتمد.");
+
+        certificate.Status = CertificateStatus.Approved;
+        certificate.ApprovedAtUtc = DateTime.UtcNow;
+        certificate.ApprovedByUserId = session.UserId;
+        await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.CertificateApproved, "Certificate", certificate.Id,
+            $"اعتماد مستخلص {certificate.Year}/{certificate.Number} بصافي {certificate.NetValue}"), ct);
+
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == certificate.ProjectId, ct);
+        return ToDetail(certificate, project);
+    }
+
+    public async Task<CertificateDetail> PostAsync(Guid certificateId, Guid operationId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.PostDocuments);
+
+        var certificate = await LoadAsync(certificateId, tracking: true, ct);
+        if (certificate.Status == CertificateStatus.Posted)
+            throw new BunyanException(BunyanError.CertificateAlreadyPosted, "المستخلص مُرحَّل بالفعل.");
+        if (!CertificateRules.CanMove(certificate.Status, CertificateStatus.Posted))
+            throw new BunyanException(BunyanError.CertificateNotApproved, "لا يُرحَّل المستخلص قبل اعتماده.");
+
+        var accounts = await EnsureAccountsAsync(ct);
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == certificate.ProjectId, ct);
+
+        var lines = new List<JournalLine>
+        {
+            new() { CompanyId = CompanyId, AccountId = accounts.Receivable, ProjectId = certificate.ProjectId, Debit = certificate.NetValue },
+        };
+
+        if (certificate.RetentionValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Retention, ProjectId = certificate.ProjectId, Debit = certificate.RetentionValue });
+
+        if (certificate.AdvanceValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Advance, ProjectId = certificate.ProjectId, Debit = certificate.AdvanceValue });
+
+        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Revenue, ProjectId = certificate.ProjectId, Credit = certificate.GrossValue });
+
+        var document = await posting.PostAsync(new PostingRequest(
+            CompanyId, "CERT", certificate.PeriodTo, operationId, certificate.ProjectId, lines), ct);
+
+        certificate.Status = CertificateStatus.Posted;
+        certificate.DocumentId = document.Id;
+        await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.CertificatePosted, "Certificate", certificate.Id,
+            $"ترحيل مستخلص {certificate.Year}/{certificate.Number} بصافي {certificate.NetValue} مستند {document.Number}"), ct);
+
+        return ToDetail(certificate, project);
+    }
+
+    private async Task<Certificate> LoadAsync(Guid certificateId, bool tracking, CancellationToken ct)
+    {
+        var query = tracking ? db.Certificates : db.Certificates.AsNoTracking();
+        return await query
+            .Include(c => c.Lines)
+            .SingleOrDefaultAsync(c => c.CompanyId == CompanyId && c.Id == certificateId, ct)
+            ?? throw new BunyanException(BunyanError.NotFound, "المستخلص غير موجود.");
+    }
+
+    private static List<CertificateLine> BuildLines(IReadOnlyList<CertificateLineInput> inputs) =>
+        inputs.Select((input, index) => new CertificateLine
+        {
+            SortOrder = index + 1,
+            Description = (input.Description ?? "").Trim(),
+            Unit = (input.Unit ?? "").Trim(),
+            Quantity = input.Quantity,
+            UnitPrice = input.UnitPrice,
+            Amount = CertificateRules.LineAmount(input.Quantity, input.UnitPrice),
+        }).ToList();
+
+    private static void Apply(Certificate certificate, List<CertificateLine> lines)
+    {
+        var gross = lines.Sum(l => l.Amount);
+        var (g, retention, advance, net) = CertificateRules.Totals(
+            gross, certificate.RetentionBasisPoints, certificate.AdvanceBasisPoints);
+
+        certificate.GrossValue = g;
+        certificate.RetentionValue = retention;
+        certificate.AdvanceValue = advance;
+        certificate.NetValue = net;
+    }
+
+    private async Task<(Guid Receivable, Guid Retention, Guid Advance, Guid Revenue)> EnsureAccountsAsync(CancellationToken ct)
+    {
+        var codes = new[] { ReceivableAccountCode, RetentionAccountCode, AdvanceAccountCode, RevenueAccountCode };
+        var existing = await db.Accounts
+            .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
+            .ToDictionaryAsync(a => a.Code, a => a.Id, ct);
+
+        var missing = new List<Account>();
+        foreach (var (code, name) in new[]
+                 {
+                     (ReceivableAccountCode, "مدينون"),
+                     (RetentionAccountCode, "محتجز لدى العملاء"),
+                     (AdvanceAccountCode, "دفعات مقدمة من العملاء"),
+                     (RevenueAccountCode, "إيرادات"),
+                 })
+        {
+            if (!existing.ContainsKey(code))
+                missing.Add(new Account { CompanyId = CompanyId, Code = code, Name = name });
+        }
+
+        if (missing.Count > 0)
+        {
+            db.Accounts.AddRange(missing);
+            await db.SaveChangesAsync(ct);
+            foreach (var account in missing)
+                existing[account.Code] = account.Id;
+        }
+
+        return (existing[ReceivableAccountCode], existing[RetentionAccountCode],
+            existing[AdvanceAccountCode], existing[RevenueAccountCode]);
+    }
+
+    private static CertificateDetail ToDetail(Certificate certificate, Project project) => new(
+        certificate.Id, certificate.ProjectId, project.Code, project.Name,
+        certificate.Year, certificate.Number, certificate.PeriodFrom, certificate.PeriodTo,
+        certificate.Status, certificate.RetentionBasisPoints, certificate.AdvanceBasisPoints,
+        certificate.GrossValue, certificate.RetentionValue, certificate.AdvanceValue, certificate.NetValue,
+        certificate.Notes, certificate.DocumentId,
+        certificate.Lines.OrderBy(l => l.SortOrder).Select(l => new CertificateLineView(
+            l.Id, l.SortOrder, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList());
+}

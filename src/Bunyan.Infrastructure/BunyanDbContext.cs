@@ -23,6 +23,8 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Installation> Installations => Set<Installation>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<Certificate> Certificates => Set<Certificate>();
+    public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -65,6 +67,30 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Certificate>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasIndex(x => new { x.CompanyId, x.Year, x.Number }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.ProjectId, x.PeriodFrom });
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasMany(x => x.Lines).WithOne()
+                .HasForeignKey(x => new { x.CompanyId, x.CertificateId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.ToTable(t => t.HasCheckConstraint("CK_Certificates_Period", "\"PeriodTo\" >= \"PeriodFrom\""));
+        });
+
+        model.Entity<CertificateLine>(e =>
+        {
+            Tenant(e);
+            e.Property(x => x.Description).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Unit).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.HasIndex(x => new { x.CompanyId, x.CertificateId, x.SortOrder });
         });
 
         model.Entity<FiscalPeriod>(e =>

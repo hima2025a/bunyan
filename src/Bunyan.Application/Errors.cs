@@ -20,6 +20,9 @@ public enum BunyanError
     WeakPassword,
     UserNameTaken,
     ProjectClosed,
+    CertificateNotEditable,
+    CertificateNotApproved,
+    CertificateAlreadyPosted,
 }
 
 public sealed class BunyanException(BunyanError error, string message) : Exception(message)

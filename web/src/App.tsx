@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, statusName,
-  type AuditEntry, type Me, type Permission, type Project, type RoleSummary, type UserSummary,
+  api, ApiError, P, statusName, certificateStatusName,
+  type AuditEntry, type Certificate, type CertificateLineInput, type Me, type Permission,
+  type Project, type RoleSummary, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -151,6 +152,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
 
   const tabs: { id: Screen; label: string; permission: Permission }[] = [
     { id: 'projects', label: 'المشروعات', permission: P.ViewAccounting },
+    { id: 'certificates', label: 'المستخلصات', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
@@ -185,6 +187,9 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
 
       <main>
         {screen === 'projects' && <ProjectsScreen canManage={can(P.ManageMasterData)} />}
+        {screen === 'certificates' && (
+          <CertificatesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />
+        )}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
@@ -495,6 +500,132 @@ function AuditScreen() {
           {entries.length === 0 && <tr><td colSpan={5} className="muted">لا قيود بعد.</td></tr>}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+  const [certificates, setCertificates] = useState<Certificate[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    projectId: '', periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10',
+  });
+  const [lines, setLines] = useState<CertificateLineInput[]>([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
+
+  const load = useCallback(async () => {
+    try {
+      const [nextCertificates, nextProjects] = await Promise.all([api.certificates(), api.projects()]);
+      setCertificates(nextCertificates);
+      setProjects(nextProjects);
+      setForm((current) => ({ ...current, projectId: current.projectId || (nextProjects[0]?.id ?? '') }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  function setLine(index: number, patch: Partial<CertificateLineInput>) {
+    setLines(lines.map((line, position) => (position === index ? { ...line, ...patch } : line)));
+  }
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createCertificate({
+        projectId: form.projectId,
+        periodFrom: form.periodFrom,
+        periodTo: form.periodTo,
+        retentionBasisPoints: Math.round(Number(form.retentionPercent) * 100),
+        advanceBasisPoints: Math.round(Number(form.advancePercent) * 100),
+        notes: null,
+        lines: lines.filter((line) => line.description.trim().length > 0),
+      });
+      setLines([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function act(action: 'approve' | 'post', id: string) {
+    try {
+      if (action === 'approve') await api.approveCertificate(id);
+      else await api.postCertificate(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>مستخلصات العملاء</h2>
+      <p className="muted">المستخلص هو قلب العمل: قيمة الأعمال ناقص المحتجز والدفعة المقدمة = الصافي المستحق.</p>
+      {error && <p className="error" data-testid="certificates-error">{error}</p>}
+
+      <table data-testid="certificates-table">
+        <thead>
+          <tr><th>المشروع</th><th>الرقم</th><th>الفترة</th><th>قيمة الأعمال</th><th>المحتجز</th><th>الدفعة المقدمة</th><th>الصافي</th><th>الحالة</th><th /></tr>
+        </thead>
+        <tbody>
+          {certificates.map((certificate) => (
+            <tr key={certificate.id} data-testid={`certificate-${certificate.year}-${certificate.number}`}>
+              <td>{certificate.projectCode}</td>
+              <td>{certificate.year}/{certificate.number}</td>
+              <td>{certificate.periodFrom} ← {certificate.periodTo}</td>
+              <td>{certificate.grossValue.toLocaleString('ar-EG')}</td>
+              <td>{certificate.retentionValue.toLocaleString('ar-EG')}</td>
+              <td>{certificate.advanceValue.toLocaleString('ar-EG')}</td>
+              <td>{certificate.netValue.toLocaleString('ar-EG')}</td>
+              <td>{certificateStatusName(certificate.status)}</td>
+              <td className="actions">
+                {canManage && certificate.status === 0 && (
+                  <button data-testid={`certificate-approve-${certificate.year}-${certificate.number}`} onClick={() => act('approve', certificate.id)}>اعتماد</button>
+                )}
+                {canPost && certificate.status === 1 && (
+                  <button data-testid={`certificate-post-${certificate.year}-${certificate.number}`} onClick={() => act('post', certificate.id)}>ترحيل</button>
+                )}
+              </td>
+            </tr>
+          ))}
+          {certificates.length === 0 && <tr><td colSpan={9} className="muted">لا مستخلصات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <form className="card inline" onSubmit={create} data-testid="certificate-form">
+          <h3>مستخلص جديد</h3>
+          <div className="row">
+            <label>المشروع
+              <select data-testid="certificate-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+              </select>
+            </label>
+            <label>من تاريخ<input data-testid="certificate-from" value={form.periodFrom} onChange={(e) => setForm({ ...form, periodFrom: e.target.value })} /></label>
+          </div>
+          <div className="row">
+            <label>إلى تاريخ<input data-testid="certificate-to" value={form.periodTo} onChange={(e) => setForm({ ...form, periodTo: e.target.value })} /></label>
+            <label>نسبة المحتجز ٪<input data-testid="certificate-retention" value={form.retentionPercent} onChange={(e) => setForm({ ...form, retentionPercent: e.target.value })} /></label>
+          </div>
+          <label>نسبة استرداد الدفعة المقدمة ٪<input data-testid="certificate-advance" value={form.advancePercent} onChange={(e) => setForm({ ...form, advancePercent: e.target.value })} /></label>
+
+          <h4>البنود</h4>
+          {lines.map((line, index) => (
+            <div className="row" key={index}>
+              <label>الوصف<input data-testid={`line-description-${index}`} value={line.description} onChange={(e) => setLine(index, { description: e.target.value })} /></label>
+              <label>الكمية<input data-testid={`line-quantity-${index}`} value={line.quantity} onChange={(e) => setLine(index, { quantity: Number(e.target.value) })} /></label>
+              <label>سعر الوحدة<input data-testid={`line-price-${index}`} value={line.unitPrice} onChange={(e) => setLine(index, { unitPrice: Number(e.target.value) })} /></label>
+            </div>
+          ))}
+          <div className="actions">
+            <button type="button" onClick={() => setLines([...lines, { description: '', unit: 'م3', quantity: 0, unitPrice: 0 }])}>بند إضافي</button>
+            <button type="submit" data-testid="certificate-create">إنشاء المستخلص</button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

@@ -20,6 +20,31 @@ export type AuditEntry = {
   id: string; occurredAtUtc: string; userName: string; action: number;
   entityType: string; entityId: string | null; details: string;
 };
+export type CertificateLine = {
+  id: string; sortOrder: number; description: string; unit: string;
+  quantity: number; unitPrice: number; amount: number;
+};
+
+export type Certificate = {
+  id: string; projectId: string; projectCode: string; projectName: string;
+  year: number; number: number; periodFrom: string; periodTo: string; status: number;
+  grossValue: number; retentionValue: number; advanceValue: number; netValue: number;
+  lineCount: number; documentId: string | null;
+};
+
+export type CertificateDetail = Certificate & {
+  retentionBasisPoints: number; advanceBasisPoints: number; notes: string | null;
+  lines: CertificateLine[];
+};
+
+export type CertificateLineInput = { description: string; unit: string; quantity: number; unitPrice: number };
+
+export const CERTIFICATE_STATUS = ['مسودة', 'معتمد', 'مُرحَّل', 'ملغى'];
+
+export function certificateStatusName(status: number): string {
+  return CERTIFICATE_STATUS[status] ?? String(status);
+}
+
 export type Project = {
   id: string; code: string; name: string; clientName: string; contractNumber: string;
   contractValue: number; status: number; startDate: string | null; plannedEndDate: string | null;
@@ -90,6 +115,16 @@ export const api = {
 
   audit: (userName?: string) =>
     request<AuditEntry[]>(`/api/audit${userName ? `?userName=${encodeURIComponent(userName)}` : ''}`),
+
+  certificates: (projectId?: string) =>
+    request<Certificate[]>(`/api/certificates${projectId ? `?projectId=${projectId}` : ''}`),
+  certificate: (id: string) => request<CertificateDetail>(`/api/certificates/${id}`),
+  createCertificate: (body: unknown) =>
+    request<CertificateDetail>('/api/certificates', { method: 'POST', body: JSON.stringify(body) }),
+  approveCertificate: (id: string) =>
+    request<CertificateDetail>(`/api/certificates/${id}/approve`, { method: 'POST' }),
+  postCertificate: (id: string) =>
+    request<CertificateDetail>(`/api/certificates/${id}/post`, { method: 'POST' }),
 
   projects: () => request<Project[]>('/api/projects'),
   createProject: (body: unknown) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),

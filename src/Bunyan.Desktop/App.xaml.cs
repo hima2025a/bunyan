@@ -187,6 +187,7 @@ public partial class App : System.Windows.Application
             .AddTransient<IRoleManagementService, RoleManagementService>()
             .AddTransient<IAuditLog, AuditLogService>()
             .AddTransient<IProjectService, ProjectService>()
+            .AddTransient<ICertificateService, CertificateService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();

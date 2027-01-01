@@ -25,6 +25,7 @@ builder.Services.AddScoped<IUserManagementService, UserManagementService>();
 builder.Services.AddScoped<IRoleManagementService, RoleManagementService>();
 builder.Services.AddScoped<IAuditLog, AuditLogService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<ICertificateService, CertificateService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -182,6 +183,25 @@ app.MapPost("/api/projects/{id:guid}/status", (Guid id, ProjectStatus status, IP
         await projects.SetStatusAsync(id, status, ct);
         return Results.Ok(new { updated = true });
     }));
+
+// ---------- مستخلصات العملاء ----------
+app.MapGet("/api/certificates", (Guid? projectId, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.ListAsync(projectId, ct))));
+
+app.MapGet("/api/certificates/{id:guid}", (Guid id, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.GetAsync(id, ct))));
+
+app.MapPost("/api/certificates", (CreateCertificateRequest request, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.CreateAsync(request, ct))));
+
+app.MapPut("/api/certificates/{id:guid}", (Guid id, UpdateCertificateRequest request, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.UpdateAsync(id, request, ct))));
+
+app.MapPost("/api/certificates/{id:guid}/approve", (Guid id, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.ApproveAsync(id, ct))));
+
+app.MapPost("/api/certificates/{id:guid}/post", (Guid id, Guid? operationId, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

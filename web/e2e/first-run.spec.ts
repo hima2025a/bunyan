@@ -37,6 +37,28 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('project-PRJ-001')).toBeVisible();
   await expect(page.getByTestId('project-PRJ-001')).toContainText('مخطط');
 
+  // 3.5) مستخلص العميل: إنشاء ثم اعتماد ثم ترحيل
+  await page.getByTestId('nav-certificates').click();
+  await page.getByTestId('certificate-project').selectOption({ label: 'PRJ-001 — برج المعادي' });
+  await page.getByTestId('certificate-from').fill('2027-01-01');
+  await page.getByTestId('certificate-to').fill('2027-01-31');
+  await page.getByTestId('certificate-retention').fill('5');
+  await page.getByTestId('certificate-advance').fill('10');
+  await page.getByTestId('line-description-0').fill('أعمال خرسانة');
+  await page.getByTestId('line-quantity-0').fill('100');
+  await page.getByTestId('line-price-0').fill('100000');
+  await page.getByTestId('certificate-create').click();
+
+  const row = page.getByTestId('certificate-2027-1');
+  await expect(row).toBeVisible();
+  await expect(row).toContainText('مسودة');
+
+  await page.getByTestId('certificate-approve-2027-1').click();
+  await expect(row).toContainText('معتمد');
+
+  await page.getByTestId('certificate-post-2027-1').click();
+  await expect(row).toContainText('مُرحَّل');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);
