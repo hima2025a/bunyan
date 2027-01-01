@@ -328,6 +328,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('backup-create').click();
   await expect(page.getByTestId('backup-message')).toContainText('تم إنشاء نسخة');
 
+  // 6.14) استيراد الأطراف من CSV: ملف صفّه الثاني غير صالح يُرفض كله بلا كتابة
+  await page.getByTestId('nav-parties').click();
+  await page.getByTestId('party-import').setInputFiles({
+    name: 'parties.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('kind,code,name\nCustomer,C-90,عميل مستورد\nCustomer,,بلا كود\n', 'utf8'),
+  });
+  await expect(page.getByTestId('party-error')).toContainText('سطر 3');
+  await expect(page.getByTestId('party-row-C-90')).toHaveCount(0);
+
   // 6.15) مرفقات المستند: رفع ملف ثم حذفه
   await page.getByTestId('nav-certificates').click();
   await page.getByTestId('certificate-attachments-2027-1').click();

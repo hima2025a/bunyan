@@ -221,6 +221,8 @@ export type PartyOpeningPreview = {
   lines: PartyOpeningLine[]; totalDebit: number; totalCredit: number; summary: string;
 };
 
+export type ImportResult = { rowsRead: number; created: number; errors: string[] };
+
 export type SaveParty = {
   kind: number; code: string; name: string;
   phone: string | null; taxNumber: string | null; address: string | null;
@@ -352,6 +354,18 @@ export const api = {
     request<PartyOpeningPreview>('/api/parties/openings', { method: 'POST', body: JSON.stringify(body) }),
 
   partyStatement: (id: string) => request<PartyStatement>(`/api/parties/${id}/statement`),
+  importParties: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/parties/import', { method: 'POST', body: form, credentials: 'same-origin' });
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!response.ok) {
+      const details = body?.result?.errors?.join(' | ') ?? body?.message ?? 'تعذّر الاستيراد.';
+      throw new ApiError(body?.error ?? 'Error', details, response.status);
+    }
+    return body as ImportResult;
+  },
   createParty: (body: SaveParty) => request<Party>('/api/parties', { method: 'POST', body: JSON.stringify(body) }),
   updateParty: (id: string, body: SaveParty) =>
     request<Party>(`/api/parties/${id}`, { method: 'PUT', body: JSON.stringify(body) }),

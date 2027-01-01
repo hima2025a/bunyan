@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView, type AttachmentView,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView, type AttachmentView, type ImportResult,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -2458,6 +2458,7 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [statement, setStatement] = useState<PartyStatement | null>(null);
+  const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [opening, setOpening] = useState<{ party: Party; amount: string; date: string; accountId: string } | null>(null);
   const [openingPreview, setOpeningPreview] = useState<PartyOpeningPreview | null>(null);
@@ -2506,6 +2507,19 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
     } catch (e) { setError((e as ApiError).message); }
   }
 
+  async function importParties(file: File | null) {
+    if (!file) return;
+    setError(''); setMessage(''); setImportResult(null);
+    try {
+      const result = await api.importParties(file);
+      setImportResult(result);
+      setMessage(`تم استيراد ${result.created} طرفًا من ${result.rowsRead} صفًا`);
+      await load();
+    } catch (failure) {
+      setError((failure as ApiError).message);
+    }
+  }
+
   async function showStatement(party: Party) {
     setError(''); setMessage('');
     try {
@@ -2546,6 +2560,26 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
           <label>العنوان<input data-testid="party-address" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
           <button data-testid="party-create" onClick={create}>إضافة</button>
         </div>
+      )}
+
+      {canManage && (
+        <div className="row">
+          <a href={`/export/parties.csv?kind=${kind}`} data-testid="party-export" download>تصدير CSV (يفتح في Excel)</a>
+          <label>استيراد CSV
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              data-testid="party-import"
+              onChange={(e) => { void importParties(e.target.files?.[0] ?? null); e.target.value = ''; }}
+            />
+          </label>
+        </div>
+      )}
+
+      {importResult && importResult.errors.length > 0 && (
+        <ul data-testid="party-import-errors">
+          {importResult.errors.map((line) => <li key={line}>{line}</li>)}
+        </ul>
       )}
 
       {message && <p data-testid="party-message">{message}</p>}
