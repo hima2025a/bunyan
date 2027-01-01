@@ -116,21 +116,20 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('item-create').click();
   await expect(page.getByTestId('item-IT-1')).toBeVisible();
 
+  // توريد ثم ترحيله، فيصبح الرصيد ١٠٠ بمتوسط ٥٠.
   await page.getByTestId('store-quantity').fill('100');
   await page.getByTestId('store-cost').fill('50');
   await page.getByTestId('store-create').click();
   await expect(page.getByTestId('store-documents-table')).toContainText('توريد');
+  await page.getByTestId('store-documents-table').getByRole('button', { name: 'ترحيل' }).first().click();
+  await expect(page.getByTestId('store-documents-table')).not.toContainText('مسودة');
 
+  // صرف ٤٠ على المشروع ثم ترحيله، فيبقى ٦٠ في المخزن.
   await page.getByTestId('store-kind').selectOption('1');
   await page.getByTestId('store-quantity').fill('40');
   await page.getByTestId('store-create').click();
   await expect(page.getByTestId('store-documents-table')).toContainText('صرف على مشروع');
-
-  const storeRows = page.getByTestId('store-documents-table').locator('tbody tr');
-  await expect(storeRows).toHaveCount(2);
-  for (const row of await storeRows.all()) {
-    if ((await row.innerText()).includes('مسودة')) await row.getByRole('button', { name: 'ترحيل' }).click();
-  }
+  await page.getByTestId('store-documents-table').getByRole('button', { name: 'ترحيل' }).first().click();
   await expect(page.getByTestId('store-documents-table')).not.toContainText('مسودة');
   await expect(page.getByTestId('item-IT-1')).toContainText('60');
 
@@ -143,6 +142,23 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
 
   await expect(page.getByTestId('payments-table')).toContainText('مورد الحديد');
   await expect(page.getByTestId('balance-مورد الحديد')).toContainText('٥٬٠٠٠');
+
+  // 3.12) مصروف نقدي إداري (نثريات) ومصروف على المشروع
+  await page.getByTestId('nav-expenses').click();
+  await page.getByTestId('expense-description').fill('كهرباء المكتب');
+  await page.getByTestId('expense-amount').fill('300');
+  await page.getByTestId('expense-category').selectOption('3');
+  await page.getByTestId('expense-create').click();
+  await expect(page.getByTestId('expenses-table')).toContainText('كهرباء المكتب');
+
+  await page.getByTestId('expense-description').fill('وقود معدات');
+  await page.getByTestId('expense-amount').fill('700');
+  await page.getByTestId('expense-category').selectOption('2');
+  await page.getByTestId('expense-project').selectOption({ label: 'PRJ-001 — برج المعادي' });
+  await page.getByTestId('expense-create').click();
+  // الإجماليات مجمَّعة بالتصنيف: إداري ٣٠٠ ومعدات ٧٠٠.
+  await expect(page.getByTestId('expense-totals-table')).toContainText('إداري');
+  await expect(page.getByTestId('expense-totals-table')).toContainText('٧٠٠');
 
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();

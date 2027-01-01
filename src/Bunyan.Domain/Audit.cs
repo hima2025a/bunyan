@@ -33,6 +33,7 @@ public enum AuditAction
     StoreDocumentCreated = 27,
     StoreDocumentPosted = 28,
     PaymentCreated = 29,
+    ExpenseCreated = 30,
 }
 
 /// <summary>

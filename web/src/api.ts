@@ -76,6 +76,16 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Expense = {
+  id: string; projectId: string | null; projectCode: string | null; category: number;
+  expenseDate: string; description: string; amount: number; method: number;
+  reference: string | null; documentId: string;
+};
+
+export type ExpenseTotal = { category: number; total: number; count: number };
+
+export const EXPENSE_CATEGORIES = ['مواد', 'أجور عمالة', 'معدات', 'إداري', 'أخرى'];
+
 export type Payment = {
   id: string; partyName: string; projectId: string | null; projectCode: string | null;
   paymentDate: string; amount: number; method: number; reference: string | null; documentId: string;
@@ -204,6 +214,10 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  expenses: () => request<Expense[]>('/api/expenses'),
+  expenseTotals: () => request<ExpenseTotal[]>('/api/expenses/totals'),
+  createExpense: (body: unknown) => request<Expense>('/api/expenses', { method: 'POST', body: JSON.stringify(body) }),
 
   payments: () => request<Payment[]>('/api/payments'),
   paymentBalances: () => request<PayeeBalance[]>('/api/payments/balances'),

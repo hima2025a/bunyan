@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type PayeeBalance, type Payment, type RoleSummary, type StoreDocument, type StoreItem,
+  type Expense, type ExpenseTotal, type PayeeBalance, type Payment, type RoleSummary,
+  type StoreDocument, type StoreItem,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -159,6 +160,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'purchases', label: 'المشتريات', permission: P.ViewAccounting },
     { id: 'stores', label: 'المخازن', permission: P.ViewAccounting },
     { id: 'payments', label: 'المدفوعات والأرصدة', permission: P.ViewAccounting },
+    { id: 'expenses', label: 'المصروفات والنثريات', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -201,6 +203,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'purchases' && <PurchasesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'payments' && <PaymentsScreen canPost={can(P.PostDocuments)} />}
+        {screen === 'expenses' && <ExpensesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -1220,6 +1223,122 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
           </div>
           <label>مرجع<input data-testid="payment-reference" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
           <button type="submit" data-testid="payment-create">تسجيل السداد</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function ExpensesScreen({ canPost }: { canPost: boolean }) {
+  const [expenses, setExpenses] = useState<Expense[]>([]);
+  const [totals, setTotals] = useState<ExpenseTotal[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    projectId: '', category: '0', expenseDate: '2027-01-18', description: '', amount: '', method: '0',
+  });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextExpenses, nextTotals, nextProjects] = await Promise.all([
+        api.expenses(), api.expenseTotals(), api.projects(),
+      ]);
+      setExpenses(nextExpenses);
+      setTotals(nextTotals);
+      setProjects(nextProjects);
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createExpense({
+        projectId: form.projectId || null,
+        category: Number(form.category),
+        expenseDate: form.expenseDate,
+        description: form.description,
+        amount: toMinor(form.amount),
+        method: Number(form.method),
+        reference: null,
+        notes: null,
+      });
+      setForm({ ...form, description: '', amount: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المصروفات والنثريات</h2>
+      <p className="muted">كل مصروف يُقيَّد على حساب تصنيفه مدينًا، ونقدية أو بنك دائنًا؛ والنثريات هي المصروفات النقدية.</p>
+      {error && <p className="error" data-testid="expenses-error">{error}</p>}
+
+      <table data-testid="expense-totals-table">
+        <thead><tr><th>التصنيف</th><th>الإجمالي</th><th>العدد</th></tr></thead>
+        <tbody>
+          {totals.map((total) => (
+            <tr key={total.category}>
+              <td>{EXPENSE_CATEGORIES[total.category]}</td>
+              <td>{money(total.total)}</td>
+              <td>{total.count}</td>
+            </tr>
+          ))}
+          {totals.length === 0 && <tr><td colSpan={3} className="muted">لا مصروفات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>المصروفات</h3>
+      <table data-testid="expenses-table">
+        <thead><tr><th>التاريخ</th><th>البيان</th><th>التصنيف</th><th>المشروع</th><th>المبلغ</th><th>الطريقة</th></tr></thead>
+        <tbody>
+          {expenses.map((expense) => (
+            <tr key={expense.id}>
+              <td>{expense.expenseDate}</td>
+              <td>{expense.description}</td>
+              <td>{EXPENSE_CATEGORIES[expense.category]}</td>
+              <td>{expense.projectCode ?? 'إداري'}</td>
+              <td>{money(expense.amount)}</td>
+              <td>{expense.method === 0 ? 'نقدية' : 'بنك'}</td>
+            </tr>
+          ))}
+          {expenses.length === 0 && <tr><td colSpan={6} className="muted">لا مصروفات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canPost && (
+        <form className="card inline" onSubmit={create} data-testid="expense-form">
+          <h3>مصروف جديد</h3>
+          <div className="row">
+            <label>البيان<input data-testid="expense-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required /></label>
+            <label>المبلغ<input data-testid="expense-amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></label>
+          </div>
+          <div className="row">
+            <label>التصنيف
+              <select data-testid="expense-category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                {EXPENSE_CATEGORIES.map((name, index) => <option key={index} value={String(index)}>{name}</option>)}
+              </select>
+            </label>
+            <label>الطريقة
+              <select data-testid="expense-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
+                <option value="0">نقدية</option>
+                <option value="1">بنك</option>
+              </select>
+            </label>
+          </div>
+          <label>المشروع (اتركه فارغًا للمصروف الإداري)
+            <select data-testid="expense-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+              <option value="">إداري (بدون مشروع)</option>
+              {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+            </select>
+          </label>
+          <button type="submit" data-testid="expense-create">تسجيل المصروف</button>
         </form>
       )}
     </section>

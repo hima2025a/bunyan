@@ -193,6 +193,7 @@ public partial class App : System.Windows.Application
             .AddTransient<IPurchaseService, PurchaseService>()
             .AddTransient<IStoreService, StoreService>()
             .AddTransient<IPaymentService, PaymentService>()
+            .AddTransient<IExpenseService, ExpenseService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();
