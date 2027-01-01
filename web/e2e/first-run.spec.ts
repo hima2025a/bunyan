@@ -350,6 +350,27 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('attachment-delete-عقد.pdf').click();
   await expect(page.getByTestId('attachments-empty')).toBeVisible();
 
+  // 6.18) سياسة الاعتماد: الترحيل ممنوع قبل الاعتماد، ثم يُعتمد ويُرحَّل
+  await page.getByTestId('nav-purchases').click();
+  await page.getByTestId('policy-purchases-require').click();
+  await page.getByTestId('purchase-description').fill('بند يحتاج اعتمادًا');
+  await page.getByTestId('purchase-quantity').fill('1');
+  await page.getByTestId('purchase-price').fill('300');
+  await page.getByTestId('purchase-create').click();
+  // صفّان بنفس التاريخ والمورد: الجديد هو الأخير
+  const approvalRow = () => page.getByTestId('purchase-2027-01-20-مورد الحديد').last();
+  await expect(approvalRow()).toContainText('مسودة');
+  await page.getByTestId('purchase-post-2027-01-20-مورد الحديد').last().click();
+  await expect(page.getByTestId('purchases-error')).toContainText('تحتاج اعتمادًا');
+
+  await page.getByTestId('purchase-approve-2027-01-20-مورد الحديد').last().click();
+  await expect(approvalRow()).toContainText('معتمدة');
+  await page.getByTestId('purchase-post-2027-01-20-مورد الحديد').last().click();
+  await expect(approvalRow()).toContainText('مُرحَّلة');
+
+  // إرجاع السياسة إلى وضعها الافتراضي حتى لا تتأثر بقية الخطوات
+  await page.getByTestId('policy-purchases-require').click();
+
   // 6.2) إلغاء مستخلص مرحّل من الشاشة: قيد عكسي + حالة «ملغى»
   await page.getByTestId('nav-certificates').click();
   const answers = ['خطأ في الكميات', '2027-02-10'];

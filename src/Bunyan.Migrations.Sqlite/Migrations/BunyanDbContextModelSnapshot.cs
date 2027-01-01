@@ -116,6 +116,44 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("Bunyan.Domain.ApprovalPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CertificateThreshold")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("CertificatesRequireApproval")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("PreventSelfApproval")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("PurchaseThreshold")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("PurchasesRequireApproval")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("CompanyId", "Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique();
+
+                    b.ToTable("ApprovalPolicies");
+                });
+
             modelBuilder.Entity("Bunyan.Domain.Attachment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1319,6 +1357,12 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("TEXT");
 
@@ -1666,6 +1710,15 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                         .IsRequired();
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("Bunyan.Domain.ApprovalPolicy", b =>
+                {
+                    b.HasOne("Bunyan.Domain.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Bunyan.Domain.Attachment", b =>

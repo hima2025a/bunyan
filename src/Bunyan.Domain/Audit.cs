@@ -58,6 +58,9 @@ public enum AuditAction
     PaymentAllocationUpdated = 52,
     PaymentAllocationReleased = 53,
     PartyImported = 54,
+    ApprovalPolicyChanged = 55,
+    PurchaseApproved = 56,
+    PurchaseRejected = 57,
 }
 
 /// <summary>

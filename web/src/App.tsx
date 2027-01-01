@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView, type AttachmentView, type ImportResult,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView, type AttachmentView, type ImportResult, type ApprovalPolicy,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -219,6 +219,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
             canManage={can(P.ManageMasterData)}
             canPost={can(P.PostDocuments)}
             canCancel={can(P.CancelDocuments)}
+            canApprove={can(P.ApproveDocuments)}
           />
         )}
         {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
@@ -987,13 +988,15 @@ function ProjectReportScreen() {
 }
 
 function PurchasesScreen(
-  { canManage, canPost, canCancel }: { canManage: boolean; canPost: boolean; canCancel: boolean },
+  { canManage, canPost, canCancel, canApprove }:
+  { canManage: boolean; canPost: boolean; canCancel: boolean; canApprove: boolean },
 ) {
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState('');
   const [supplierForm, setSupplierForm] = useState({ code: '', name: '', phone: '' });
+  const [policy, setPolicy] = useState<ApprovalPolicy | null>(null);
   const [form, setForm] = useState({
     supplierId: '', projectId: '', invoiceDate: '2027-01-20',
     description: '', unit: 'طن', quantity: '1', unitPrice: '', taxPercent: '0',
@@ -1001,12 +1004,13 @@ function PurchasesScreen(
 
   const load = useCallback(async () => {
     try {
-      const [nextInvoices, nextSuppliers, nextProjects] = await Promise.all([
-        api.purchases(), api.suppliers(), api.projects(),
+      const [nextInvoices, nextSuppliers, nextProjects, nextPolicy] = await Promise.all([
+        api.purchases(), api.suppliers(), api.projects(), api.approvalPolicy(),
       ]);
       setInvoices(nextInvoices);
       setSuppliers(nextSuppliers);
       setProjects(nextProjects);
+      setPolicy(nextPolicy);
       setForm((current) => ({
         ...current,
         supplierId: current.supplierId || (nextSuppliers[0]?.id ?? ''),
@@ -1027,6 +1031,38 @@ function PurchasesScreen(
     setError('');
     try {
       await api.cancelPurchase(invoice.id, { reason, reversalDate });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function savePolicy(next: ApprovalPolicy) {
+    setError('');
+    setPolicy(next);   // تحديث فوري في الشاشة، ثم يُثبَّت على الخادم
+    try {
+      setPolicy(await api.saveApprovalPolicy(next));
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function approveInvoice(id: string) {
+    setError('');
+    try {
+      await api.approvePurchase(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function rejectInvoice(id: string) {
+    const reason = window.prompt('سبب الرفض (مطلوب):');
+    if (!reason) return;
+    setError('');
+    try {
+      await api.rejectPurchase(id, reason);
       await load();
     } catch (failure) {
       setError(describe(failure));
@@ -1081,6 +1117,46 @@ function PurchasesScreen(
       <p className="muted">فاتورة مورد على مشروع: تُرحَّل بقيد يزيد تكلفة المواد ويُنشئ مستحقًا للمورد.</p>
       {error && <p className="error" data-testid="purchases-error">{error}</p>}
 
+      {policy && (
+        <div className="card">
+          <h3>سياسة الاعتماد</h3>
+          <div className="row">
+            <label>
+              <input
+                type="checkbox"
+                data-testid="policy-purchases-require"
+                checked={policy.purchasesRequireApproval}
+                disabled={!canManage}
+                onChange={(e) => savePolicy({ ...policy, purchasesRequireApproval: e.target.checked })}
+              />
+              فواتير المشتريات تحتاج اعتمادًا قبل الترحيل
+            </label>
+            <label>من مبلغ
+              <input
+                data-testid="policy-purchase-threshold"
+                defaultValue={String(policy.purchaseThreshold / 100)}
+                disabled={!canManage}
+                onBlur={(e) => savePolicy({ ...policy, purchaseThreshold: toMinor(e.target.value) })}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                data-testid="policy-prevent-self"
+                checked={policy.preventSelfApproval}
+                disabled={!canManage}
+                onChange={(e) => savePolicy({ ...policy, preventSelfApproval: e.target.checked })}
+              />
+              منع اعتماد المستخدم لمستنده
+            </label>
+          </div>
+          <p className="muted">
+            منع الاعتماد الذاتي مطفأ افتراضيًا حتى لا تُقفل شركة صغيرة نفسها خارج الترحيل؛
+            وحين يُشغَّل، كل اعتماد ذاتي يُسجَّل في سجل التدقيق.
+          </p>
+        </div>
+      )}
+
       <table data-testid="purchases-table">
         <thead><tr><th>التاريخ</th><th>المورد</th><th>المشروع</th><th>الإجمالي</th><th>الحالة</th><th /></tr></thead>
         <tbody>
@@ -1092,7 +1168,19 @@ function PurchasesScreen(
               <td>{money(invoice.total)}</td>
               <td>{PURCHASE_STATUS[invoice.status]}</td>
               <td className="actions">
-                {canPost && invoice.status === 0 && <button onClick={() => post(invoice.id)}>ترحيل</button>}
+                {canApprove && invoice.status === 0 && (
+                  <>
+                    <button data-testid={`purchase-approve-${invoice.invoiceDate}-${invoice.supplierName}`} onClick={() => approveInvoice(invoice.id)}>
+                      اعتماد
+                    </button>
+                    <button data-testid={`purchase-reject-${invoice.invoiceDate}-${invoice.supplierName}`} onClick={() => rejectInvoice(invoice.id)}>
+                      رفض
+                    </button>
+                  </>
+                )}
+                {canPost && (invoice.status === 0 || invoice.status === 3) && (
+                  <button data-testid={`purchase-post-${invoice.invoiceDate}-${invoice.supplierName}`} onClick={() => post(invoice.id)}>ترحيل</button>
+                )}
                 {canCancel && invoice.status !== 2 && (
                   <button
                     data-testid={`purchase-cancel-${invoice.invoiceDate}-${invoice.supplierName}`}

@@ -11,6 +11,7 @@ export const P = {
   ManageMasterData: 8,
   ManageUsers: 16,
   ViewAuditLog: 32,
+  ApproveDocuments: 64,
 } as const;
 
 export type Me = { displayName: string; permissions: Permission; userId: string; companyId: string };
@@ -153,7 +154,7 @@ export type PurchaseInvoice = {
   status: number; total: number; lineCount: number; documentId: string | null;
 };
 
-export const PURCHASE_STATUS = ['مسودة', 'مُرحَّلة', 'ملغاة'];
+export const PURCHASE_STATUS = ['مسودة', 'مُرحَّلة', 'ملغاة', 'معتمدة'];
 
 export type ProjectProfit = {
   projectId: string; projectCode: string; projectName: string; status: number;
@@ -171,6 +172,12 @@ export type Project = {
 export type Account = { id: string; code: string; name: string; isPostable: boolean };
 
 export type SaveAccount = { code: string; name: string; isPostable: boolean };
+
+export type ApprovalPolicy = {
+  purchasesRequireApproval: boolean; purchaseThreshold: number;
+  certificatesRequireApproval: boolean; certificateThreshold: number;
+  preventSelfApproval: boolean;
+};
 
 export type AttachmentView = {
   id: string; entityType: string; entityId: string; fileName: string;
@@ -324,6 +331,13 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  approvalPolicy: () => request<ApprovalPolicy>('/api/approvals/policy'),
+  saveApprovalPolicy: (body: ApprovalPolicy) =>
+    request<ApprovalPolicy>('/api/approvals/policy', { method: 'PUT', body: JSON.stringify(body) }),
+  approvePurchase: (id: string) => request<unknown>(`/api/purchases/${id}/approve`, { method: 'POST' }),
+  rejectPurchase: (id: string, reason: string) =>
+    request<unknown>(`/api/purchases/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
 
   attachments: (entityType: string, entityId: string) =>
     request<{ folder: string; files: AttachmentView[] }>(

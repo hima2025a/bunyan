@@ -157,10 +157,19 @@ public sealed class PurchaseService(
 
         if (invoice.Status == PurchaseStatus.Posted)
             throw new BunyanException(BunyanError.DuplicateOperation, "الفاتورة مُرحَّلة بالفعل.");
-        if (invoice.Status != PurchaseStatus.Draft)
+        // المسودة تُرحَّل مباشرة حين لا تُشترط الموافقة، والمعتمدة تُرحَّل بعد الاعتماد.
+        if (invoice.Status is not (PurchaseStatus.Draft or PurchaseStatus.Approved))
             throw new BunyanException(BunyanError.InvalidRequest, "لا تُرحَّل الفاتورة في حالتها الحالية.");
         if (invoice.Total <= 0)
             throw new BunyanException(BunyanError.InvalidRequest, "الفاتورة بلا قيمة.");
+
+        // سياسة الاعتماد: الترحيل ممنوع قبل الاعتماد حين تشترطه الشركة لهذا المبلغ.
+        var policy = await db.ApprovalPolicies.AsNoTracking()
+            .SingleOrDefaultAsync(p => p.CompanyId == CompanyId, ct);
+        if (policy is not null && policy.PurchaseNeedsApproval(invoice.Total + invoice.TaxValue)
+            && invoice.Status != PurchaseStatus.Approved)
+            throw new BunyanException(BunyanError.InvalidRequest,
+                "الفاتورة تحتاج اعتمادًا قبل الترحيل وفق سياسة الشركة. اطلب من صاحب صلاحية الاعتماد أن يعتمدها.");
 
         var accounts = await EnsureAccountsAsync(ct);
         var lines = new List<JournalLine>

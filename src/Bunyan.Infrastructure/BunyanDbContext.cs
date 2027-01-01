@@ -30,6 +30,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Party> Parties => Set<Party>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<ApprovalPolicy> ApprovalPolicies => Set<ApprovalPolicy>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StoreItem> StoreItems => Set<StoreItem>();
@@ -245,6 +246,12 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.Name).HasMaxLength(128).IsRequired();
             e.Property(x => x.Phone).HasMaxLength(32);
             e.Property(x => x.TaxNumber).HasMaxLength(64);
+        });
+
+        model.Entity<ApprovalPolicy>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => x.CompanyId).IsUnique();
         });
 
         model.Entity<Attachment>(e =>

@@ -10,7 +10,14 @@ public sealed class Supplier : Entity
     public bool IsActive { get; set; } = true;
 }
 
-public enum PurchaseStatus { Draft = 0, Posted = 1, Cancelled = 2 }
+public enum PurchaseStatus
+{
+    Draft = 0,
+    Posted = 1,
+    Cancelled = 2,
+    /// <summary>اعتُمدت ولم تُرحَّل بعد: الترحيل يحتاج هذه الحالة حين تُشترط الموافقة.</summary>
+    Approved = 3,
+}
 
 /// <summary>
 /// فاتورة مشتريات على مشروع: بنود بكمية وسعر، وتُرجَّل بقيد يزيد تكلفة المشروع ويُنشئ التزامًا للمورد.
@@ -33,6 +40,8 @@ public sealed class PurchaseInvoice : Entity
     public Guid? DocumentId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public Guid? CreatedByUserId { get; set; }
+    public DateTime? ApprovedAtUtc { get; set; }
+    public Guid? ApprovedByUserId { get; set; }
     public List<PurchaseLine> Lines { get; set; } = [];
 }
 

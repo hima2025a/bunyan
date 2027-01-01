@@ -121,6 +121,44 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("Bunyan.Domain.ApprovalPolicy", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("CertificateThreshold")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("CertificatesRequireApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("PreventSelfApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("PurchaseThreshold")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("PurchasesRequireApproval")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("CompanyId", "Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique();
+
+                    b.ToTable("ApprovalPolicies");
+                });
+
             modelBuilder.Entity("Bunyan.Domain.Attachment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1324,6 +1362,12 @@ namespace Bunyan.Migrations.Postgres.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedByUserId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
@@ -1671,6 +1715,15 @@ namespace Bunyan.Migrations.Postgres.Migrations
                         .IsRequired();
 
                     b.Navigation("Role");
+                });
+
+            modelBuilder.Entity("Bunyan.Domain.ApprovalPolicy", b =>
+                {
+                    b.HasOne("Bunyan.Domain.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Bunyan.Domain.Attachment", b =>

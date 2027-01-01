@@ -11,8 +11,11 @@ public enum Permission
     ManageMasterData = 1 << 3,
     ManageUsers = 1 << 4,
     ViewAuditLog = 1 << 5,
+    /// <summary>اعتماد المستندات قبل الترحيل (فصل مهام اختياري).</summary>
+    ApproveDocuments = 1 << 6,
 
-    Administrator = ViewAccounting | PostDocuments | CancelDocuments | ManageMasterData | ManageUsers | ViewAuditLog,
+    Administrator = ViewAccounting | PostDocuments | CancelDocuments | ManageMasterData | ManageUsers | ViewAuditLog
+        | ApproveDocuments,
 }
 
 public sealed class Role : Entity

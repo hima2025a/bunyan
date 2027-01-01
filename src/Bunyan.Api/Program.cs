@@ -46,6 +46,7 @@ builder.Services.AddScoped<IPartyOpeningService, PartyOpeningService>();
 builder.Services.AddScoped<IBusinessCancellationService, BusinessCancellationService>();
 builder.Services.AddScoped<IAttachmentService, AttachmentService>();
 builder.Services.AddScoped<IPartyImportExport, PartyImportExport>();
+builder.Services.AddScoped<IApprovalService, ApprovalService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -183,6 +184,19 @@ app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => sessio
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : "يجب تسجيل الدخول أولًا.",
     }, statusCode: 401));
+
+// ---------- سياسة الاعتماد ----------
+app.MapGet("/api/approvals/policy", (IApprovalService approvals, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await approvals.GetPolicyAsync(ct))));
+
+app.MapPut("/api/approvals/policy", (SaveApprovalPolicyRequest request, IApprovalService approvals, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await approvals.SavePolicyAsync(request, ct))));
+
+app.MapPost("/api/purchases/{id:guid}/approve", (Guid id, IApprovalService approvals, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await approvals.ApprovePurchaseAsync(id, ct))));
+
+app.MapPost("/api/purchases/{id:guid}/reject", (Guid id, RejectRequest request, IApprovalService approvals, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await approvals.RejectPurchaseAsync(id, request.Reason, ct))));
 
 // ---------- تصدير واستيراد (CSV يفتحه Excel) ----------
 app.MapGet("/export/parties.csv", async (int? kind, IPartyImportExport io, CancellationToken ct) =>
@@ -845,3 +859,5 @@ record BackupRequest(string FileName);
 record PartyActiveRequest(bool Active);
 
 record PaymentAllocationAmountRequest(long Amount);
+
+record RejectRequest(string Reason);
