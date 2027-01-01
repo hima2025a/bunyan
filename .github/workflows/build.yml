@@ -33,6 +33,9 @@ jobs:
 
       - run: dotnet tool restore
 
+      - name: Restore packages
+        run: dotnet restore Bunyan.slnx
+
       - name: Model matches migrations
         run: |
           for p in Sqlite Postgres; do
