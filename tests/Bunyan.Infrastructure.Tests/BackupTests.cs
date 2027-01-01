@@ -16,29 +16,14 @@ public sealed class BackupTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", null);
-
-        // ويندوز يرفض حذف ملف ما زال مقبضاً مفتوحاً عليه؛ نغلق مجمع اتصالات SQLite أولاً.
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (!Directory.Exists(_folder))
-            return;
-
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                Directory.Delete(_folder, recursive: true);
-                return;
-            }
-            catch (IOException) when (attempt < 4)
-            {
-                Thread.Sleep(100);
-                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            }
-        }
+        if (Directory.Exists(_folder))
+            Directory.Delete(_folder, recursive: true);
     }
 
     private static BackupService Service(TestDb t, BunyanDbContext db) =>
         new(db, t.Session, t.Authorizer, t.Audit(db));
+
+    private static BunyanDbContext Probe(TestDb t) => t.NewContext();
 
     [Fact]
     public async Task Backup_lands_in_the_announced_folder_and_verifies()
@@ -89,6 +74,85 @@ public sealed class BackupTests : IDisposable
 
         Assert.False(check.Ok);
         Assert.Contains("SQLite", check.Message);
+    }
+
+    [Fact]
+    public async Task Two_backups_in_the_same_second_are_two_distinct_files()
+    {
+        if (TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(10_000));
+
+        BackupFile first;
+        await using (var db = t.NewContext())
+            first = await Service(t, db).CreateAsync();
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(20_000));
+
+        BackupFile second;
+        await using (var db = t.NewContext())
+            second = await Service(t, db).CreateAsync();
+
+        // ملفان مختلفان، وكل واحد فيه محتواه هو: الأول مستند واحد والثاني مستندان.
+        Assert.NotEqual(first.FileName, second.FileName);
+        Assert.True(File.Exists(first.FullPath));
+        Assert.True(File.Exists(second.FullPath));
+        Assert.Equal(2, Directory.EnumerateFiles(_folder, "bunyan-2*.db").Count());
+
+        using var probe = Probe(t);
+        var firstCheck = Service(t, probe).Verify(first.FileName);
+        var secondCheck = Service(t, probe).Verify(second.FileName);
+        Assert.True(firstCheck.Ok, firstCheck.Message);
+        Assert.True(secondCheck.Ok, secondCheck.Message);
+        Assert.Equal(1, firstCheck.Documents);
+        Assert.Equal(2, secondCheck.Documents);
+    }
+
+    [Fact]
+    public async Task Restore_returns_to_what_the_first_of_two_backups_captured()
+    {
+        if (TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(11_000));
+
+        BackupFile first;
+        await using (var db = t.NewContext())
+            first = await Service(t, db).CreateAsync();
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(22_000));
+
+        BackupFile second;
+        await using (var db = t.NewContext())
+            second = await Service(t, db).CreateAsync();
+
+        await using (var db = t.NewContext())
+        {
+            var result = await Service(t, db).RestoreAsync(first.FileName);
+            Assert.True(result.Ok, result.Message);
+            Assert.Equal(1, result.Documents);
+        }
+
+        await using (var db = t.NewContext())
+        {
+            Assert.Equal(1, await db.Documents.CountAsync());
+            Assert.Equal(11_000, await db.JournalLines.SumAsync(l => l.Debit));
+        }
+
+        // النسخة الثانية لم تُمسّ: ما زالت تحمل مستندين.
+        using var probe = Probe(t);
+        var secondCheck = Service(t, probe).Verify(second.FileName);
+        Assert.True(secondCheck.Ok, secondCheck.Message);
+        Assert.Equal(2, secondCheck.Documents);
     }
 
     [Fact]

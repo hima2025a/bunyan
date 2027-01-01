@@ -15,6 +15,9 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
 {
     private static readonly string[] RequiredTables = ["Documents", "JournalEntries", "JournalLines", "Users", "Projects"];
 
+    // النسخ لا تتزاحم: عملية واحدة في المرة داخل العملية الواحدة، والاسم لا يُعاد استخدامه أبدًا.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
     public string Folder { get; } = BackupFolder();
 
     public static string BackupFolder()
@@ -37,14 +40,24 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         authorizer.Ensure(Permission.ManageMasterData);
 
         Directory.CreateDirectory(Folder);
-        var fileName = $"bunyan-{DateTime.Now:yyyyMMdd-HHmmss}.db";
-        var path = Path.Combine(Folder, fileName);
 
-        if (db.Database.IsSqlite())
-            BackupSqlite(SqlitePath(), path);
-        else
-            await BackupPostgresAsync(path, ct);
+        await Gate.WaitAsync(ct);
+        string path;
+        try
+        {
+            // الاسم يحمل أجزاء من الثانية، ولو تكرّر لأي سبب يُضاف رقم بدل الكتابة فوق نسخة موجودة.
+            path = UniquePath("");
+            if (db.Database.IsSqlite())
+                BackupSqlite(SqlitePath(), path);
+            else
+                await BackupPostgresAsync(path, ct);
+        }
+        finally
+        {
+            Gate.Release();
+        }
 
+        var fileName = Path.GetFileName(path);
         var info = new FileInfo(path);
         await audit.RecordAsync(new AuditEvent(AuditAction.BackupCreated, "Backup", null,
             $"{fileName} ({info.Length} بايت) في {Folder}", session.DisplayName, session.UserId, session.CompanyId), ct);
@@ -73,7 +86,7 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         var size = new FileInfo(path).Length;
         try
         {
-            using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
+            using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
             connection.Open();
 
             using (var integrity = connection.CreateCommand())
@@ -125,8 +138,18 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
 
         // نسخة أمان من الحالة الحالية قبل أي استبدال، فلا تضيع الحالة لو كان الملف قديمًا بالخطأ.
         Directory.CreateDirectory(Folder);
-        var safety = Path.Combine(Folder, $"bunyan-before-restore-{DateTime.Now:yyyyMMdd-HHmmss}.db");
-        BackupSqlite(live, safety);
+
+        await Gate.WaitAsync(ct);
+        string safety;
+        try
+        {
+            safety = UniquePath("before-restore-");
+            BackupSqlite(live, safety);
+        }
+        finally
+        {
+            Gate.Release();
+        }
 
         SqliteConnection.ClearAllPools();
         File.Copy(path, live, overwrite: true);
@@ -182,6 +205,20 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
             throw new BunyanException(BunyanError.InvalidRequest,
                 "النسخ الاحتياطي لـPostgreSQL يحتاج أداة pg_dump على الجهاز. للنسخ من داخل النظام استخدم مزوّد SQLite.");
         }
+    }
+
+    /// <summary>
+    /// اسم ملف جديد غير موجود: طابع زمني بالميلي ثانية، ولو وُجد نفس الاسم يُضاف عدّاد.
+    /// لا يُعاد استخدام اسم ملف قائم أبدًا، فلا تُفقد نسخة سابقة بصمت.
+    /// </summary>
+    private string UniquePath(string prefix)
+    {
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+        var candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}.db");
+        var counter = 1;
+        while (File.Exists(candidate))
+            candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}-{++counter}.db");
+        return candidate;
     }
 
     private string ResolvePath(string fileName)
