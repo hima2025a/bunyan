@@ -61,6 +61,8 @@ jobs:
           BUNYAN_POSTGRES="$BUNYAN_POSTGRES;Database=bunyan" dotnet ef database update --project src/Bunyan.Migrations.Postgres
 
       - name: Schema parity between the two engines
+        env:
+          PGPASSWORD: postgres
         run: python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan --host localhost
 
       - name: SQLite backup and restore
