@@ -76,6 +76,15 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Supplier = { id: string; code: string; name: string; phone: string | null; taxNumber: string | null; isActive: boolean };
+
+export type PurchaseInvoice = {
+  id: string; projectId: string; projectCode: string; supplierName: string; invoiceDate: string;
+  status: number; total: number; lineCount: number; documentId: string | null;
+};
+
+export const PURCHASE_STATUS = ['مسودة', 'مُرحَّلة', 'ملغاة'];
+
 export type ProjectProfit = {
   projectId: string; projectCode: string; projectName: string; status: number;
   contractValue: number; certifiedRevenue: number; subcontractorCost: number; labourCost: number;
@@ -173,6 +182,12 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  suppliers: () => request<Supplier[]>('/api/suppliers'),
+  createSupplier: (body: unknown) => request<Supplier>('/api/suppliers', { method: 'POST', body: JSON.stringify(body) }),
+  purchases: () => request<PurchaseInvoice[]>('/api/purchases'),
+  createPurchase: (body: unknown) => request<PurchaseInvoice>('/api/purchases', { method: 'POST', body: JSON.stringify(body) }),
+  postPurchase: (id: string) => request<PurchaseInvoice>(`/api/purchases/${id}/post`, { method: 'POST' }),
 
   projectReport: () => request<ProjectProfit[]>('/api/reports/projects'),
 

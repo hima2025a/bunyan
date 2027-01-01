@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES, PURCHASE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
-  type MovementBalance, type Permission, type Project, type ProjectProfit, type RoleSummary, type UserSummary,
+  type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
+  type RoleSummary, type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -154,6 +155,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'projects', label: 'المشروعات', permission: P.ViewAccounting },
     { id: 'certificates', label: 'المستخلصات', permission: P.ViewAccounting },
     { id: 'movements', label: 'الدفعات والمحتجزات', permission: P.ViewAccounting },
+    { id: 'purchases', label: 'المشتريات', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -193,6 +195,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
           <CertificatesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />
         )}
         {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
+        {screen === 'purchases' && <PurchasesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -806,6 +809,145 @@ function ProjectReportScreen() {
           {rows.length === 0 && <tr><td colSpan={9} className="muted">لا مشروعات بعد.</td></tr>}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+  const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [supplierForm, setSupplierForm] = useState({ code: '', name: '', phone: '' });
+  const [form, setForm] = useState({
+    supplierId: '', projectId: '', invoiceDate: '2027-01-20',
+    description: '', unit: 'طن', quantity: '1', unitPrice: '',
+  });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextInvoices, nextSuppliers, nextProjects] = await Promise.all([
+        api.purchases(), api.suppliers(), api.projects(),
+      ]);
+      setInvoices(nextInvoices);
+      setSuppliers(nextSuppliers);
+      setProjects(nextProjects);
+      setForm((current) => ({
+        ...current,
+        supplierId: current.supplierId || (nextSuppliers[0]?.id ?? ''),
+        projectId: current.projectId || (nextProjects[0]?.id ?? ''),
+      }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createSupplier(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createSupplier({ ...supplierForm, taxNumber: null });
+      setSupplierForm({ code: '', name: '', phone: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function createInvoice(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createPurchase({
+        supplierId: form.supplierId,
+        projectId: form.projectId,
+        invoiceDate: form.invoiceDate,
+        supplierReference: null,
+        notes: null,
+        lines: [{
+          description: form.description, unit: form.unit,
+          quantity: Number(form.quantity), unitPrice: toMinor(form.unitPrice),
+        }],
+      });
+      setForm({ ...form, description: '', quantity: '1', unitPrice: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function post(id: string) {
+    try {
+      await api.postPurchase(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المشتريات والمواد</h2>
+      <p className="muted">فاتورة مورد على مشروع: تُرحَّل بقيد يزيد تكلفة المواد ويُنشئ مستحقًا للمورد.</p>
+      {error && <p className="error" data-testid="purchases-error">{error}</p>}
+
+      <table data-testid="purchases-table">
+        <thead><tr><th>التاريخ</th><th>المورد</th><th>المشروع</th><th>الإجمالي</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {invoices.map((invoice) => (
+            <tr key={invoice.id} data-testid={`purchase-${invoice.invoiceDate}-${invoice.supplierName}`}>
+              <td>{invoice.invoiceDate}</td>
+              <td>{invoice.supplierName}</td>
+              <td>{invoice.projectCode}</td>
+              <td>{money(invoice.total)}</td>
+              <td>{PURCHASE_STATUS[invoice.status]}</td>
+              <td className="actions">
+                {canPost && invoice.status === 0 && <button onClick={() => post(invoice.id)}>ترحيل</button>}
+              </td>
+            </tr>
+          ))}
+          {invoices.length === 0 && <tr><td colSpan={6} className="muted">لا فواتير بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <>
+          <form className="card inline" onSubmit={createSupplier} data-testid="supplier-form">
+            <h3>مورد جديد</h3>
+            <div className="row">
+              <label>الكود<input data-testid="supplier-code" value={supplierForm.code} onChange={(e) => setSupplierForm({ ...supplierForm, code: e.target.value })} required /></label>
+              <label>الاسم<input data-testid="supplier-name" value={supplierForm.name} onChange={(e) => setSupplierForm({ ...supplierForm, name: e.target.value })} required /></label>
+            </div>
+            <button type="submit" data-testid="supplier-create">إضافة المورد</button>
+          </form>
+
+          <form className="card inline" onSubmit={createInvoice} data-testid="purchase-form">
+            <h3>فاتورة مشتريات</h3>
+            <div className="row">
+              <label>المورد
+                <select data-testid="purchase-supplier" value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })}>
+                  {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.code} — {supplier.name}</option>)}
+                </select>
+              </label>
+              <label>المشروع
+                <select data-testid="purchase-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="row">
+              <label>البند<input data-testid="purchase-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required /></label>
+              <label>الكمية<input data-testid="purchase-quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
+            </div>
+            <div className="row">
+              <label>سعر الوحدة<input data-testid="purchase-price" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} required /></label>
+              <label>التاريخ<input data-testid="purchase-date" value={form.invoiceDate} onChange={(e) => setForm({ ...form, invoiceDate: e.target.value })} /></label>
+            </div>
+            <button type="submit" data-testid="purchase-create">إنشاء الفاتورة</button>
+          </form>
+        </>
+      )}
     </section>
   );
 }

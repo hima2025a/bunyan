@@ -24,6 +24,7 @@ public sealed class SetupService(BunyanDbContext db, IPasswordHasher hasher, IAu
         ("4100", "إيرادات"),
         ("5100", "مصروفات"),
         ("5110", "تكلفة المشروعات"),
+        ("5120", "مواد ومشتريات"),
     ];
 
     public async Task<SetupState> GetStateAsync(CancellationToken ct = default)

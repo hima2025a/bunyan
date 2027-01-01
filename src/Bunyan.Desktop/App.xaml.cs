@@ -190,6 +190,7 @@ public partial class App : System.Windows.Application
             .AddTransient<ICertificateService, CertificateService>()
             .AddTransient<IFinanceMovementService, FinanceMovementService>()
             .AddTransient<IProjectReportService, ProjectReportService>()
+            .AddTransient<IPurchaseService, PurchaseService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();

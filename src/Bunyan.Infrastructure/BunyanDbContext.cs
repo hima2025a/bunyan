@@ -26,6 +26,9 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
     public DbSet<FinanceMovement> FinanceMovements => Set<FinanceMovement>();
+    public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
+    public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -68,6 +71,45 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Supplier>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Phone).HasMaxLength(32);
+            e.Property(x => x.TaxNumber).HasMaxLength(64);
+        });
+
+        model.Entity<PurchaseInvoice>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Supplier>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.SupplierId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.DocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.SupplierReference).HasMaxLength(64);
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.ProjectId, x.InvoiceDate });
+            e.HasMany(x => x.Lines).WithOne()
+                .HasForeignKey(x => new { x.CompanyId, x.InvoiceId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<PurchaseLine>(e =>
+        {
+            Tenant(e);
+            e.Property(x => x.Description).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Unit).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.HasIndex(x => new { x.CompanyId, x.InvoiceId, x.SortOrder });
         });
 
         model.Entity<FinanceMovement>(e =>

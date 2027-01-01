@@ -91,6 +91,24 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(reportRow).toBeVisible();
   await expect(reportRow).toContainText('١٠٠٬٠٠٠');
 
+  // 3.9) المشتريات: مورد ثم فاتورة ثم ترحيلها
+  await page.getByTestId('nav-purchases').click();
+  await page.getByTestId('supplier-code').fill('SUP-1');
+  await page.getByTestId('supplier-name').fill('مورد الحديد');
+  await page.getByTestId('supplier-create').click();
+  await expect(page.getByTestId('purchase-supplier')).toContainText('مورد الحديد');
+
+  await page.getByTestId('purchase-description').fill('حديد تسليح');
+  await page.getByTestId('purchase-quantity').fill('5');
+  await page.getByTestId('purchase-price').fill('20000');
+  await page.getByTestId('purchase-create').click();
+
+  const purchaseRow = page.getByTestId('purchase-2027-01-20-مورد الحديد');
+  await expect(purchaseRow).toBeVisible();
+  await expect(purchaseRow).toContainText('مسودة');
+  await purchaseRow.getByRole('button', { name: 'ترحيل' }).click();
+  await expect(purchaseRow).toContainText('مُرحَّلة');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

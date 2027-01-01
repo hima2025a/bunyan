@@ -28,6 +28,7 @@ builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ICertificateService, CertificateService>();
 builder.Services.AddScoped<IFinanceMovementService, FinanceMovementService>();
 builder.Services.AddScoped<IProjectReportService, ProjectReportService>();
+builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -218,6 +219,25 @@ app.MapPost("/api/movements", (CreateMovementRequest request, Guid? operationId,
 // ---------- تقرير المشروع مقابل المستخلص ----------
 app.MapGet("/api/reports/projects", (Guid? projectId, IProjectReportService reports, CancellationToken ct) =>
     Guard(async () => Results.Ok(await reports.ProjectProfitAsync(projectId, ct))));
+
+// ---------- المشتريات والموردون ----------
+app.MapGet("/api/suppliers", (IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.SuppliersAsync(ct))));
+
+app.MapPost("/api/suppliers", (CreateSupplierRequest request, IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.CreateSupplierAsync(request, ct))));
+
+app.MapGet("/api/purchases", (Guid? projectId, IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.ListAsync(projectId, ct))));
+
+app.MapGet("/api/purchases/{id:guid}", (Guid id, IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.GetAsync(id, ct))));
+
+app.MapPost("/api/purchases", (CreatePurchaseRequest request, IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.CreateAsync(request, ct))));
+
+app.MapPost("/api/purchases/{id:guid}/post", (Guid id, Guid? operationId, IPurchaseService purchases, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await purchases.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 
