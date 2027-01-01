@@ -36,6 +36,9 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Expense> Expenses => Set<Expense>();
     public DbSet<Equipment> Equipment => Set<Equipment>();
     public DbSet<EquipmentUsage> EquipmentUsage => Set<EquipmentUsage>();
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
+    public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -78,6 +81,41 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Employee>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Job).HasMaxLength(64).IsRequired();
+        });
+
+        model.Entity<PayrollRun>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.DocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.Year, x.Month }).IsUnique();
+            e.HasMany(x => x.Lines).WithOne()
+                .HasForeignKey(x => new { x.CompanyId, x.PayrollRunId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.ToTable(t => t.HasCheckConstraint("CK_PayrollRuns_Month", "\"Month\" BETWEEN 1 AND 12"));
+        });
+
+        model.Entity<PayrollLine>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Employee>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.EmployeeId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasIndex(x => new { x.CompanyId, x.PayrollRunId, x.SortOrder });
         });
 
         model.Entity<Equipment>(e =>

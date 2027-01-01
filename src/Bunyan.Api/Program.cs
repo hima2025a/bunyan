@@ -33,6 +33,7 @@ builder.Services.AddScoped<IStoreService, StoreService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IExpenseService, ExpenseService>();
 builder.Services.AddScoped<IEquipmentService, EquipmentService>();
+builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -297,6 +298,25 @@ app.MapGet("/api/equipment/totals", (IEquipmentService equipment, CancellationTo
 
 app.MapPost("/api/equipment/usage", (CreateEquipmentUsageRequest request, Guid? operationId, IEquipmentService equipment, CancellationToken ct) =>
     Guard(async () => Results.Ok(await equipment.RecordUsageAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- الرواتب والعمالة ----------
+app.MapGet("/api/employees", (IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.EmployeesAsync(ct))));
+
+app.MapPost("/api/employees", (CreateEmployeeRequest request, IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.CreateEmployeeAsync(request, ct))));
+
+app.MapGet("/api/payroll", (IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.RunsAsync(ct))));
+
+app.MapGet("/api/payroll/{id:guid}", (Guid id, IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.GetAsync(id, ct))));
+
+app.MapPost("/api/payroll", (CreatePayrollRequest request, IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.CreateRunAsync(request, ct))));
+
+app.MapPost("/api/payroll/{id:guid}/post", (Guid id, Guid? operationId, IPayrollService payroll, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payroll.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

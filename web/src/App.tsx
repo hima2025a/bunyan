@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type PayrollRun,
   type PayeeBalance, type Payment, type RoleSummary,
   type StoreDocument, type StoreItem,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -163,6 +164,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'payments', label: 'المدفوعات والأرصدة', permission: P.ViewAccounting },
     { id: 'expenses', label: 'المصروفات والنثريات', permission: P.ViewAccounting },
     { id: 'equipment', label: 'المعدات والآليات', permission: P.ViewAccounting },
+    { id: 'payroll', label: 'الرواتب والعمالة', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -207,6 +209,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'payments' && <PaymentsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'expenses' && <ExpensesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'equipment' && <EquipmentScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
+        {screen === 'payroll' && <PayrollScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -1500,6 +1503,136 @@ function EquipmentScreen({ canManage, canPost }: { canManage: boolean; canPost: 
           </div>
           <button type="submit" data-testid="usage-create">تسجيل التشغيل</button>
         </form>
+      )}
+    </section>
+  );
+}
+
+function PayrollScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [runs, setRuns] = useState<PayrollRun[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ code: '', name: '', job: 'عامل', monthlySalary: '' });
+  const [runForm, setRunForm] = useState({ year: '2027', month: '1' });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextEmployees, nextRuns] = await Promise.all([api.employees(), api.payrollRuns()]);
+      setEmployees(nextEmployees);
+      setRuns(nextRuns);
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createEmployee(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createEmployee({
+        code: form.code, name: form.name, job: form.job, monthlySalary: toMinor(form.monthlySalary),
+      });
+      setForm({ code: '', name: '', job: 'عامل', monthlySalary: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function createRun(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createPayroll({
+        year: Number(runForm.year),
+        month: Number(runForm.month),
+        notes: null,
+        lines: employees.map((employee) => ({
+          employeeId: employee.id, projectId: null, allowances: 0, deductions: 0,
+        })),
+      });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function post(id: string) {
+    try {
+      await api.postPayroll(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>الرواتب والعمالة</h2>
+      <p className="muted">مسير شهري واحد لكل شهر: إجمالي الأجور مدين على تكلفة العمالة، والصافي مستحق للعاملين، والاستقطاعات التزام منفصل.</p>
+      {error && <p className="error" data-testid="payroll-error">{error}</p>}
+
+      <table data-testid="employees-table">
+        <thead><tr><th>الكود</th><th>الاسم</th><th>الوظيفة</th><th>الأجر الشهري</th></tr></thead>
+        <tbody>
+          {employees.map((employee) => (
+            <tr key={employee.id} data-testid={`employee-${employee.code}`}>
+              <td>{employee.code}</td>
+              <td>{employee.name}</td>
+              <td>{employee.job}</td>
+              <td>{money(employee.monthlySalary)}</td>
+            </tr>
+          ))}
+          {employees.length === 0 && <tr><td colSpan={4} className="muted">لا عمال بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>المسيرات</h3>
+      <table data-testid="payroll-table">
+        <thead><tr><th>الشهر</th><th>الإجمالي</th><th>الاستقطاعات</th><th>الصافي</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {runs.map((run) => (
+            <tr key={run.id} data-testid={`payroll-${run.year}-${run.month}`}>
+              <td>{run.year}/{run.month}</td>
+              <td>{money(run.grossTotal)}</td>
+              <td>{money(run.deductionsTotal)}</td>
+              <td>{money(run.netTotal)}</td>
+              <td>{PAYROLL_STATUS[run.status]}</td>
+              <td className="actions">
+                {canPost && run.status === 0 && <button onClick={() => post(run.id)}>ترحيل</button>}
+              </td>
+            </tr>
+          ))}
+          {runs.length === 0 && <tr><td colSpan={6} className="muted">لا مسيرات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <>
+          <form className="card inline" onSubmit={createEmployee} data-testid="employee-form">
+            <h3>عامل جديد</h3>
+            <div className="row">
+              <label>الكود<input data-testid="employee-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
+              <label>الاسم<input data-testid="employee-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+            </div>
+            <div className="row">
+              <label>الوظيفة<input data-testid="employee-job" value={form.job} onChange={(e) => setForm({ ...form, job: e.target.value })} /></label>
+              <label>الأجر الشهري<input data-testid="employee-salary" value={form.monthlySalary} onChange={(e) => setForm({ ...form, monthlySalary: e.target.value })} required /></label>
+            </div>
+            <button type="submit" data-testid="employee-create">إضافة العامل</button>
+          </form>
+
+          <form className="card inline" onSubmit={createRun} data-testid="payroll-form">
+            <h3>مسير شهري</h3>
+            <div className="row">
+              <label>السنة<input data-testid="payroll-year" value={runForm.year} onChange={(e) => setRunForm({ ...runForm, year: e.target.value })} /></label>
+              <label>الشهر<input data-testid="payroll-month" value={runForm.month} onChange={(e) => setRunForm({ ...runForm, month: e.target.value })} /></label>
+            </div>
+            <p className="muted">يُنشأ المسير لكل العمال المسجّلين بأجرهم الأساسي.</p>
+            <button type="submit" data-testid="payroll-create">إنشاء المسير</button>
+          </form>
+        </>
       )}
     </section>
   );

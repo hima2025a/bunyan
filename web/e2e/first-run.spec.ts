@@ -174,6 +174,24 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('equipment-usage-table')).toContainText('٤٬٠٠٠');
   await expect(page.getByTestId('equipment-totals-table')).toContainText('PRJ-001');
 
+  // 3.14) الرواتب: عامل ومسير يناير ثم ترحيله
+  await page.getByTestId('nav-payroll').click();
+  await page.getByTestId('employee-code').fill('EMP-1');
+  await page.getByTestId('employee-name').fill('عامل موقع');
+  await page.getByTestId('employee-salary').fill('6000');
+  await page.getByTestId('employee-create').click();
+  await expect(page.getByTestId('employee-EMP-1')).toBeVisible();
+
+  await page.getByTestId('payroll-year').fill('2027');
+  await page.getByTestId('payroll-month').fill('1');
+  await page.getByTestId('payroll-create').click();
+
+  const payrollRow = page.getByTestId('payroll-2027-1');
+  await expect(payrollRow).toBeVisible();
+  await expect(payrollRow).toContainText('مسودة');
+  await payrollRow.getByRole('button', { name: 'ترحيل' }).click();
+  await expect(payrollRow).toContainText('مُرحَّل');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

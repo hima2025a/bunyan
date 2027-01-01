@@ -195,6 +195,7 @@ public partial class App : System.Windows.Application
             .AddTransient<IPaymentService, PaymentService>()
             .AddTransient<IExpenseService, ExpenseService>()
             .AddTransient<IEquipmentService, EquipmentService>()
+            .AddTransient<IPayrollService, PayrollService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();

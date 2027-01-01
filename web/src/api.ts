@@ -76,6 +76,15 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Employee = { id: string; code: string; name: string; job: string; monthlySalary: number; isActive: boolean };
+
+export type PayrollRun = {
+  id: string; year: number; month: number; status: number; grossTotal: number;
+  deductionsTotal: number; netTotal: number; lineCount: number; documentId: string | null;
+};
+
+export const PAYROLL_STATUS = ['مسودة', 'مُرحَّل'];
+
 export type Equipment = { id: string; code: string; name: string; isRented: boolean; hourlyRate: number; isActive: boolean };
 
 export type EquipmentUsage = {
@@ -223,6 +232,12 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  employees: () => request<Employee[]>('/api/employees'),
+  createEmployee: (body: unknown) => request<Employee>('/api/employees', { method: 'POST', body: JSON.stringify(body) }),
+  payrollRuns: () => request<PayrollRun[]>('/api/payroll'),
+  createPayroll: (body: unknown) => request<PayrollRun>('/api/payroll', { method: 'POST', body: JSON.stringify(body) }),
+  postPayroll: (id: string) => request<PayrollRun>(`/api/payroll/${id}/post`, { method: 'POST' }),
 
   equipment: () => request<Equipment[]>('/api/equipment'),
   createEquipment: (body: unknown) => request<Equipment>('/api/equipment', { method: 'POST', body: JSON.stringify(body) }),
