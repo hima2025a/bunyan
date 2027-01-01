@@ -179,6 +179,17 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('payments-table')).toContainText('مورد الحديد');
   await expect(page.getByTestId('balance-مورد الحديد')).toContainText('٥٬٠٠٠');
 
+  // 3.11.1) لوحة التخصيصات: تعديل المبلغ ثم فكّه، والمستندات المفتوحة تتحدّث في الحالتين
+  await page.getByTestId('payments-table').getByRole('button', { name: 'تخصيصات' }).last().click();
+  await expect(page.getByTestId('allocations-table')).toContainText('فاتورة مشتريات');
+  await page.getByTestId('allocation-edit-فاتورة مشتريات').fill('1500');
+  await page.getByTestId('allocation-edit-فاتورة مشتريات').blur();
+  await expect(page.getByTestId('open-documents-table')).toContainText('١٬٥٠٠');
+
+  await page.getByTestId('allocation-release-فاتورة مشتريات').click();
+  await expect(page.getByTestId('allocations-empty')).toBeVisible();
+  await expect(page.getByTestId('open-documents-table')).toContainText('١٠٠٬٠٠٠');
+
   // 3.12) مصروف نقدي إداري (نثريات) ومصروف على المشروع
   await page.getByTestId('nav-expenses').click();
   await page.getByTestId('expense-description').fill('كهرباء المكتب');
