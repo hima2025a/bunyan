@@ -13,6 +13,7 @@ public partial class UsersWindow : Window
         InitializeComponent();
         _users = users;
         Loaded += async (_, _) => await ReloadAsync();
+        Closed += (_, _) => UiLog.Write("أُغلقت نافذة UsersWindow");
     }
 
     private async Task ReloadAsync()

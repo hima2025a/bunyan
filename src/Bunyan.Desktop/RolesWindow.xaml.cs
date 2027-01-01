@@ -14,6 +14,7 @@ public partial class RolesWindow : Window
         InitializeComponent();
         _roles = roles;
         Loaded += async (_, _) => await ReloadAsync();
+        Closed += (_, _) => UiLog.Write("أُغلقت نافذة RolesWindow");
     }
 
     private async Task ReloadAsync()

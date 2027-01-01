@@ -7,6 +7,9 @@ public partial class LoginWindow : Window
 {
     private readonly IAuthenticationService _authentication;
 
+    /// <summary>صحيح لو نجح تسجيل الدخول؛ الشاشة تُغلق نفسها ويقرأ التطبيق النتيجة.</summary>
+    public bool SignInSucceeded { get; private set; }
+
     public LoginWindow(IAuthenticationService authentication)
     {
         InitializeComponent();
@@ -26,7 +29,9 @@ public partial class LoginWindow : Window
 
             if (result.Success)
             {
-                DialogResult = true;
+                SignInSucceeded = true;
+                UiLog.Write("نجح تسجيل الدخول");
+                Close();
                 return;
             }
 

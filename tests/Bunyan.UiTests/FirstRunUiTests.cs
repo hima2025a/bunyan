@@ -58,18 +58,19 @@ public sealed class FirstRunUiTests
             viewerItem.Select();
             UiDriver.Click(users, "Users.Create");
             Thread.Sleep(1000);
-            UiDriver.Close(users);
+            ui.Close(users);
+            Assert.True(UiDriver.ElementExists(main, "Main.Roles"), "الشاشة الرئيسية أُغلقت بعد إغلاق شاشة المستخدمين.");
 
             // 5) شاشتا الأدوار وسجل التدقيق تُفتحان للمدير
             UiDriver.Click(main, "Main.Roles");
             var roles = ui.WaitForWindowOrElement("الأدوار والصلاحيات", "Roles.Grid");
             Assert.True(UiDriver.ElementExists(roles, "Roles.Grid"), "جدول الأدوار فارغ أو غير موجود.");
-            UiDriver.Close(roles);
+            ui.Close(roles);
 
             UiDriver.Click(main, "Main.Audit");
             var audit = ui.WaitForWindowOrElement("سجل التدقيق", "Audit.Grid");
             Assert.True(UiDriver.ElementExists(audit, "Audit.Grid"), "جدول سجل التدقيق غير موجود.");
-            UiDriver.Close(audit);
+            ui.Close(audit);
 
             // 6) تسجيل الخروج يعيد شاشة الدخول
             UiDriver.Click(main, "Main.SignOut");

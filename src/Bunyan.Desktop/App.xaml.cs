@@ -14,10 +14,14 @@ namespace Bunyan.Desktop;
 public partial class App : System.Windows.Application
 {
     private ServiceProvider? _services;
+    private DbContextOptions<BunyanDbContext>? _options;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // لا يُغلق التطبيق إلا بأمر صريح منه: إغلاق أي نافذة فرعية لا يُنهي العملية.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
         HookCrashLogging();
         UiLog.Write("بدء التطبيق");
 
@@ -30,8 +34,8 @@ public partial class App : System.Windows.Application
             await using (var db = new BunyanDbContext(options))
                 status = await DatabaseBootstrapper.InitializeAsync(db);
 
+            _options = options;
             _services = BuildServices(options);
-            ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             var setup = _services.GetRequiredService<ISetupService>();
             if (!(await setup.GetStateAsync()).IsComplete)
@@ -39,7 +43,7 @@ public partial class App : System.Windows.Application
                 var wizard = new SetupWizardWindow(setup);
                 if (wizard.ShowDialog() != true)
                 {
-                    Shutdown();
+                    Exit("إلغاء التجهيز الأول");
                     return;
                 }
 
@@ -48,7 +52,8 @@ public partial class App : System.Windows.Application
                 status = await DatabaseBootstrapper.VerifyAsync(refreshed);
             }
 
-            await RunSessionLoopAsync(status, options);
+            UiLog.Write("عرض شاشة الدخول");
+            ShowLogin();
         }
         catch (DatabaseStartupException failure)
         {
@@ -85,39 +90,66 @@ public partial class App : System.Windows.Application
     }
 
     /// <summary>
-    /// دورة الجلسة: تسجيل دخول ← الشاشة الرئيسية ← خروج يعود إلى تسجيل الدخول.
-    /// الشاشة الرئيسية تُغلق عند الخروج، فلا تبقى شاشات محمية مفتوحة بعد انتهاء الجلسة.
+    /// دورة الجلسة بلا نوافذ حاجبة: شاشة الدخول تُعرض، وعند نجاح الدخول تُفتح الشاشة الرئيسية،
+    /// والخروج يعيد شاشة الدخول. لا نستخدم ShowDialog حتى لا يُنهي إغلاق أي نافذة جلسة العمل.
     /// </summary>
-    private async Task RunSessionLoopAsync(DatabaseStatus status, DbContextOptions<BunyanDbContext> options)
+    private void ShowLogin()
     {
         var services = _services!;
-        var authentication = services.GetRequiredService<IAuthenticationService>();
+        var login = new LoginWindow(services.GetRequiredService<IAuthenticationService>());
 
-        while (true)
+        login.Closed += async (_, _) =>
         {
-            var login = new LoginWindow(authentication);
-            if (login.ShowDialog() != true)
+            if (!login.SignInSucceeded)
             {
-                Shutdown();
+                Exit("إغلاق شاشة الدخول بلا تسجيل دخول");
                 return;
             }
 
-            DatabaseStatus current;
-            await using (var db = new BunyanDbContext(options))
-                current = await DatabaseBootstrapper.VerifyAsync(db);
-
-            UiLog.Write("فتح الشاشة الرئيسية");
-            var window = new MainWindow(current, services);
-            MainWindow = window;
-            window.ShowDialog();
-            UiLog.Write("أُغلقت الشاشة الرئيسية");
-
-            if (!window.SignOutRequested)
+            try
             {
-                Shutdown();
-                return;
+                await ShowMainAsync();
             }
-        }
+            catch (Exception exception)
+            {
+                UiLog.Write("فشل فتح الشاشة الرئيسية", exception);
+                ShowStartupError(DatabaseStartupException.FromUnexpected(exception));
+            }
+        };
+
+        login.Show();
+    }
+
+    private async Task ShowMainAsync()
+    {
+        var services = _services!;
+        var options = _options!;
+
+        DatabaseStatus current;
+        await using (var db = new BunyanDbContext(options))
+            current = await DatabaseBootstrapper.VerifyAsync(db);
+
+        UiLog.Write("فتح الشاشة الرئيسية");
+        var window = new MainWindow(current, services);
+
+        window.Closed += (_, _) =>
+        {
+            UiLog.Write(window.SignOutRequested ? "أُغلقت الشاشة الرئيسية بتسجيل الخروج" : "أُغلقت الشاشة الرئيسية بإغلاق التطبيق");
+
+            if (window.SignOutRequested)
+                ShowLogin();
+            else
+                Exit("إغلاق الشاشة الرئيسية");
+        };
+
+        window.Show();
+    }
+
+    /// <summary>الخروج الوحيد المسموح: من هنا فقط تُنهى العملية.</summary>
+    private void Exit(string reason)
+    {
+        UiLog.Write($"إغلاق التطبيق: {reason}");
+        Shutdown();
     }
 
     private static DatabaseSettings ReadSettings()

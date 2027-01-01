@@ -126,7 +126,10 @@ public sealed class UiDriver : IDisposable
 
     public static AutomationElement WaitForElement(Window window, string automationId, int seconds = 30)
     {
-        var element = window.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+        // قراءة الاسم مرة واحدة قبل الانتظار: النافذة قد تُغلق أثناءه، وقراءة اسم عنصر ميت تُفشل الاختبار برسالة غامضة.
+        var title = SafeName(window);
+
+        var element = TryFind(window, automationId);
         if (element is not null)
             return element;
 
@@ -134,12 +137,59 @@ public sealed class UiDriver : IDisposable
         while (DateTime.UtcNow < deadline)
         {
             Thread.Sleep(250);
-            element = window.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+            element = TryFind(window, automationId);
             if (element is not null)
                 return element;
         }
 
-        throw new TimeoutException($"العنصر «{automationId}» لم يظهر في النافذة «{window.Name}».");
+        throw new TimeoutException(
+            $"العنصر «{automationId}» لم يظهر في النافذة «{title}» خلال {seconds} ثانية." +
+            Environment.NewLine + "النوافذ المفتوحة الآن: " + DescribeWindows(window));
+    }
+
+    private static AutomationElement? TryFind(Window window, string automationId)
+    {
+        try
+        {
+            return window.FindFirstDescendant(cf => cf.ByAutomationId(automationId));
+        }
+        catch (Exception)
+        {
+            // النافذة أُغلقت أو مات مزوّد UIAutomation: نعيد المحاولة حتى انتهاء المدة.
+            return null;
+        }
+    }
+
+    private static string SafeName(Window window)
+    {
+        try
+        {
+            return window.Name ?? "";
+        }
+        catch (Exception)
+        {
+            return "(نافذة مغلقة)";
+        }
+    }
+
+    /// <summary>عناوين النوافذ الحالية: تُظهر هل النافذة المستهدفة أُغلقت أم أن غيرها أُغلق معها.</summary>
+    private string DescribeWindows(Window? current)
+    {
+        var text = new System.Text.StringBuilder();
+        try
+        {
+            foreach (var window in _application.GetAllTopLevelWindows(_automation))
+                text.Append('«').Append(SafeName(window)).Append("» ");
+        }
+        catch (Exception exception)
+        {
+            text.Append("تعذّر سرد النوافذ: ").Append(exception.Message);
+        }
+
+        text.Append(Environment.NewLine).Append("التطبيق ما زال يعمل: ").Append(!_application.HasExited);
+        if (current is not null)
+            text.Append(Environment.NewLine).Append("حالة النافذة المستهدفة: ").Append(SafeName(current));
+        return text.ToString();
     }
 
     public static bool ElementExists(Window window, string automationId) =>
@@ -151,7 +201,29 @@ public sealed class UiDriver : IDisposable
     public static void Click(Window window, string automationId) =>
         WaitForElement(window, automationId).AsButton().Invoke();
 
-    public static void Close(Window window) => window.Close();
+    /// <summary>
+    /// يغلق نافذة بعينها ويتحقق أن التطبيق ما زال يعمل وأن بقية النوافذ لم تُغلق معها.
+    /// غلق نافذة إدارة يجب ألا يُنهي الجلسة؛ إن حدث ذلك فالرسالة تسمّي النافذة والسبب.
+    /// </summary>
+    public void Close(Window window)
+    {
+        var title = SafeName(window);
+        window.Close();
+
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (SafeName(window) is "(نافذة مغلقة)" or "")
+                break;
+            Thread.Sleep(100);
+        }
+
+        if (_application.HasExited)
+            throw new InvalidOperationException(
+                $"إغلاق النافذة «{title}» أنهى التطبيق كله. " + Environment.NewLine + CollectDiagnostics());
+
+        Console.WriteLine($"[ui] أُغلقت النافذة «{title}»");
+    }
 
     public void Dispose()
     {

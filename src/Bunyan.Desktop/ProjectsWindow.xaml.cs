@@ -15,6 +15,7 @@ public partial class ProjectsWindow : Window
         InitializeComponent();
         _projects = projects;
         Loaded += async (_, _) => await ReloadAsync();
+        Closed += (_, _) => UiLog.Write("أُغلقت نافذة ProjectsWindow");
     }
 
     private async Task ReloadAsync()

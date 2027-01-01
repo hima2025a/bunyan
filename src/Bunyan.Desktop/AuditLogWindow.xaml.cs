@@ -24,6 +24,8 @@ public partial class AuditLogWindow : Window
         ToBox.Text = DateTime.UtcNow.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         Loaded += async (_, _) => await SearchAsync();
+
+        Closed += (_, _) => UiLog.Write("أُغلقت نافذة AuditLogWindow");
     }
 
     private async void OnSearchClick(object sender, RoutedEventArgs e) => await SearchAsync();
