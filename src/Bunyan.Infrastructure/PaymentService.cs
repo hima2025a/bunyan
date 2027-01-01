@@ -135,6 +135,48 @@ public sealed class PaymentService(
         return result;
     }
 
+    public async Task<IReadOnlyList<PartyStatementLine>> StatementAsync(string partyName, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var name = (partyName ?? "").Trim();
+        if (name.Length == 0)
+            return [];
+
+        var rows = new List<(DateOnly Date, string Document, string Reference, long Debit, long Credit)>();
+
+        var purchases = await (from invoice in db.PurchaseInvoices.AsNoTracking()
+                               join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
+                               where invoice.CompanyId == CompanyId && invoice.Status == PurchaseStatus.Posted
+                                     && supplier.Name == name
+                               select new { invoice.InvoiceDate, invoice.SupplierReference, Total = invoice.Total + invoice.TaxValue })
+            .ToListAsync(ct);
+        rows.AddRange(purchases.Select(i => (i.InvoiceDate, "فاتورة مشتريات", i.SupplierReference ?? "", 0L, i.Total)));
+
+        var certificates = await db.Certificates.AsNoTracking()
+            .Where(c => c.CompanyId == CompanyId && c.Status == CertificateStatus.Posted
+                        && c.Kind != CertificateKind.Client && c.PayeeName == name)
+            .Select(c => new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue })
+            .ToListAsync(ct);
+        rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص مقاول {c.Year}/{c.Number}", "", 0L, c.Total)));
+
+        var payments = await db.Payments.AsNoTracking()
+            .Where(p => p.CompanyId == CompanyId && p.PartyName == name)
+            .Select(p => new { p.PaymentDate, p.Reference, p.Amount })
+            .ToListAsync(ct);
+        rows.AddRange(payments.Select(p => (p.PaymentDate, "سند دفع", p.Reference ?? "", p.Amount, 0L)));
+
+        long balance = 0;
+        return rows
+            .OrderBy(r => r.Date).ThenBy(r => r.Document, StringComparer.Ordinal)
+            .Select(r =>
+            {
+                balance += r.Debit - r.Credit;
+                return new PartyStatementLine(r.Date, r.Document, r.Reference, r.Debit, r.Credit, balance);
+            })
+            .ToList();
+    }
+
     public async Task<IReadOnlyList<OpenDocumentView>> OpenDocumentsAsync(string partyName, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ViewAccounting);

@@ -29,6 +29,9 @@ public interface IPaymentService
     Task<PaymentView> CreateAsync(CreatePaymentRequest request, Guid operationId, CancellationToken ct = default);
     Task<IReadOnlyList<PayeeBalanceView>> BalancesAsync(CancellationToken ct = default);
 
+    /// <summary>كشف حساب مورد/مقاول بالاسم: المستندات المرحّلة (دائن) والمدفوعات (مدين) برصيد جارٍ.</summary>
+    Task<IReadOnlyList<PartyStatementLine>> StatementAsync(string partyName, CancellationToken ct = default);
+
     /// <summary>المستندات المرحّلة المفتوحة على جهة (مستخلصات مقاول ومشتريات) وما تبقّى عليها.</summary>
     Task<IReadOnlyList<OpenDocumentView>> OpenDocumentsAsync(string partyName, CancellationToken ct = default);
 }

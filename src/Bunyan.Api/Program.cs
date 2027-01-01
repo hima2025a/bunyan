@@ -491,6 +491,42 @@ app.MapGet("/api/closing/opening-balances", (int year, IClosingService closing, 
     Guard(async () => Results.Ok(await closing.OpeningBalancesAsync(year, ct))));
 
 // ---------- صفحات الطباعة (HTML عربي RTL، تُطبع أو تُحفظ PDF من المتصفح) ----------
+app.MapGet("/print/statement", async (string partyName, IPaymentService payments,
+    ICompanyProfileService company, CancellationToken ct) =>
+{
+    var rows = await payments.StatementAsync(partyName, ct);
+    var profile = await company.GetAsync(ct);
+
+    var body = new StringBuilder();
+    body.Append($"""
+      <table>
+        <tr><th>الجهة</th><td colspan="3">{PrintPages.Text(partyName)}</td></tr>
+        <tr><th>عدد الحركات</th><td>{rows.Count}</td><th>الرصيد</th><td>{PrintPages.Money0(rows.LastOrDefault()?.Balance ?? 0)}</td></tr>
+      </table>
+      <table>
+        <tr><th>التاريخ</th><th>المستند</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
+      """);
+
+    foreach (var row in rows)
+    {
+        body.Append($"""
+          <tr>
+            <td>{row.Date:yyyy-MM-dd}</td>
+            <td>{PrintPages.Text(row.Document)}</td>
+            <td>{PrintPages.Text(row.Reference)}</td>
+            <td>{PrintPages.Money0(row.Debit)}</td>
+            <td>{PrintPages.Money0(row.Credit)}</td>
+            <td>{PrintPages.Money0(row.Balance)}</td>
+          </tr>
+          """);
+    }
+
+    body.Append("</table><p class=\"stamp\">الرصيد موجب = مستحق على الجهة، سالب = مستحق لها.</p>");
+
+    return Results.Content(PrintPages.Page(profile.Name, "كشف حساب مورد / مقاول",
+        $"{partyName} — {profile.CurrencyCode}", body.ToString()), "text/html; charset=utf-8");
+});
+
 app.MapGet("/print/certificate/{id:guid}", async (Guid id, ICertificateService certificates,
     ICompanyProfileService company, CancellationToken ct) =>
 {

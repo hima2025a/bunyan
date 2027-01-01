@@ -1249,7 +1249,7 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
       {error && <p className="error" data-testid="payments-error">{error}</p>}
 
       <table data-testid="balances-table-payments">
-        <thead><tr><th>الجهة</th><th>مشتريات</th><th>مستخلصات</th><th>مدفوع</th><th>الباقي</th><th>محتجز</th></tr></thead>
+        <thead><tr><th>الجهة</th><th>مشتريات</th><th>مستخلصات</th><th>مدفوع</th><th>الباقي</th><th>محتجز</th><th /></tr></thead>
         <tbody>
           {balances.map((balance) => (
             <tr key={balance.partyName} data-testid={`balance-${balance.partyName}`}>
@@ -1259,9 +1259,17 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
               <td>{money(balance.paid)}</td>
               <td>{money(balance.outstanding)}</td>
               <td>{money(balance.retentionHeld)}</td>
+              <td>
+                <button
+                  data-testid={`balance-print-${balance.partyName}`}
+                  onClick={() => window.open(`/print/statement?partyName=${encodeURIComponent(balance.partyName)}`, '_blank')}
+                >
+                  طباعة كشف
+                </button>
+              </td>
             </tr>
           ))}
-          {balances.length === 0 && <tr><td colSpan={6} className="muted">لا أرصدة بعد.</td></tr>}
+          {balances.length === 0 && <tr><td colSpan={7} className="muted">لا أرصدة بعد.</td></tr>}
         </tbody>
       </table>
 
