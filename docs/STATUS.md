@@ -327,7 +327,10 @@ $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 | `dotnet test Bunyan.slnx` (SQLite) | 124/124 ناجح |
 | `dotnet test tests/Bunyan.Infrastructure.Tests` مع `BUNYAN_TEST_PROVIDER=postgres` | 124/124 ناجح |
 
+- شاشة المشروعات `ProjectsWindow`: جدول المشروعات مع الكود والعميل وقيمة العقد والحالة وعدد المستندات، وإنشاء مشروع جديد، وأزرار بدء/إيقاف/إغلاق، وزر «المشروعات» في النافذة الرئيسية يظهر لمن يملك صلاحية عرض الحسابات أو إدارة البيانات الأساسية.
+- اختبار FlaUI لشاشة المشروعات لم يُضف بعد (يُضاف بعد أن تصبح وظيفة ui-windows خضراء).
+
 **لم يُنفَّذ**
 
-- شاشة المشروعات في واجهة WPF: لم تُضف بعد؛ الخطوة التالية في P2.1.
+- تشغيل شاشة المشروعات فعليًا على Windows 10، وكذلك أي اختبار واجهة لها.
 - تشغيل WPF على Windows 10 ووظيفة `ui-windows` في CI: لا يوجد Windows في بيئة التنفيذ.

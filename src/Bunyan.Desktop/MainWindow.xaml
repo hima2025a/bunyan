@@ -43,6 +43,7 @@
                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GuardsText" />
 
                 <StackPanel Grid.Row="0" Grid.Column="2" Grid.RowSpan="4" VerticalAlignment="Center">
+                    <Button AutomationProperties.AutomationId="Main.Projects" x:Name="ProjectsButton" Content="المشروعات" Width="140" Height="30" Margin="0,0,0,6" Click="OnProjectsClick" />
                     <Button AutomationProperties.AutomationId="Main.Users" x:Name="UsersButton" Content="المستخدمون" Width="140" Height="30" Margin="0,0,0,6" Click="OnUsersClick" />
                     <Button AutomationProperties.AutomationId="Main.Roles" x:Name="RolesButton" Content="الأدوار والصلاحيات" Width="140" Height="30" Margin="0,0,0,6" Click="OnRolesClick" />
                     <Button AutomationProperties.AutomationId="Main.Audit" x:Name="AuditButton" Content="سجل التدقيق" Width="140" Height="30" Margin="0,0,0,6" Click="OnAuditClick" />

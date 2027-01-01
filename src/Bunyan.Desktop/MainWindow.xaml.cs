@@ -20,6 +20,8 @@ public partial class MainWindow : Window
         _services = services;
 
         var user = services.GetRequiredService<IUserContext>();
+        ProjectsButton.Visibility = user.Has(Permission.ManageMasterData) || user.Has(Permission.ViewAccounting)
+            ? Visibility.Visible : Visibility.Collapsed;
         UsersButton.Visibility = user.Has(Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
         RolesButton.Visibility = UsersButton.Visibility;
         AuditButton.Visibility = user.Has(Permission.ViewAuditLog) ? Visibility.Visible : Visibility.Collapsed;
@@ -52,6 +54,9 @@ public partial class MainWindow : Window
         SignOutRequested = true;
         Close();
     }
+
+    private void OnProjectsClick(object sender, RoutedEventArgs e) =>
+        Open("ProjectsWindow", () => new ProjectsWindow(_services.GetRequiredService<IProjectService>()));
 
     private void OnUsersClick(object sender, RoutedEventArgs e) =>
         Open("UsersWindow", () => new UsersWindow(_services.GetRequiredService<IUserManagementService>()));
