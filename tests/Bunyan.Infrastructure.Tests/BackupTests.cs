@@ -16,8 +16,25 @@ public sealed class BackupTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", null);
-        if (Directory.Exists(_folder))
-            Directory.Delete(_folder, recursive: true);
+
+        // ويندوز يرفض حذف ملف ما زال مقبضاً مفتوحاً عليه؛ نغلق مجمع اتصالات SQLite أولاً.
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (!Directory.Exists(_folder))
+            return;
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Directory.Delete(_folder, recursive: true);
+                return;
+            }
+            catch (IOException) when (attempt < 4)
+            {
+                Thread.Sleep(100);
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            }
+        }
     }
 
     private static BackupService Service(TestDb t, BunyanDbContext db) =>

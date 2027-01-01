@@ -73,7 +73,7 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         var size = new FileInfo(path).Length;
         try
         {
-            using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
+            using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
             connection.Open();
 
             using (var integrity = connection.CreateCommand())
