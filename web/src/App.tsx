@@ -553,18 +553,22 @@ function AuditScreen() {
 function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [subcontractors, setSubcontractors] = useState<Party[]>([]);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
-    projectId: '', kind: '0', payeeName: '',
+    projectId: '', kind: '0', payeeName: '', payeePartyId: '',
     periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10',
   });
   const [lines, setLines] = useState<CertificateLineInput[]>([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
 
   const load = useCallback(async () => {
     try {
-      const [nextCertificates, nextProjects] = await Promise.all([api.certificates(), api.projects()]);
+      const [nextCertificates, nextProjects, nextSubcontractors] = await Promise.all([
+        api.certificates(), api.projects(), api.parties(1),
+      ]);
       setCertificates(nextCertificates);
       setProjects(nextProjects);
+      setSubcontractors(nextSubcontractors);
       setForm((current) => ({ ...current, projectId: current.projectId || (nextProjects[0]?.id ?? '') }));
       setError('');
     } catch (failure) {
@@ -585,6 +589,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
         projectId: form.projectId,
         kind: Number(form.kind),
         payeeName: form.kind === '0' ? '' : form.payeeName,
+        payeePartyId: form.kind === '0' || !form.payeePartyId ? null : form.payeePartyId,
         periodFrom: form.periodFrom,
         periodTo: form.periodTo,
         retentionBasisPoints: Math.round(Number(form.retentionPercent) * 100),
@@ -660,9 +665,24 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
               </select>
             </label>
             {form.kind !== '0' && (
-              <label>اسم المقاول / جهة العمالة
-                <input data-testid="certificate-payee" value={form.payeeName} onChange={(e) => setForm({ ...form, payeeName: e.target.value })} />
-              </label>
+              <>
+                <label>اسم المقاول / جهة العمالة
+                  <input data-testid="certificate-payee" value={form.payeeName} onChange={(e) => setForm({ ...form, payeeName: e.target.value })} />
+                </label>
+                <label>المقاول من الدليل
+                  <select
+                    data-testid="certificate-payee-party"
+                    value={form.payeePartyId}
+                    onChange={(e) => {
+                      const chosen = subcontractors.find((c) => c.id === e.target.value);
+                      setForm({ ...form, payeePartyId: e.target.value, payeeName: chosen ? chosen.name : form.payeeName });
+                    }}
+                  >
+                    <option value="">— بدون ربط —</option>
+                    {subcontractors.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+                  </select>
+                </label>
+              </>
             )}
           </div>
           <div className="row">

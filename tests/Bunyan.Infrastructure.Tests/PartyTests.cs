@@ -140,3 +140,61 @@ public sealed class ProjectCustomerLinkTests
         Assert.Equal(BunyanError.InvalidRequest, failure.Error);
     }
 }
+
+/// <summary>ربط مستخلص المقاول بدليل المقاولين: الاسم النصي يبقى، والربط يُضاف بجانبه.</summary>
+public sealed class CertificatePayeeLinkTests
+{
+    private static async Task<Guid> ProjectAsync(TestDb t)
+    {
+        await using var db = t.NewContext();
+        var project = await TestDb.Projects(db, t.Session).CreateAsync(new CreateProjectRequest(
+            "PRJ-PAYEE", "مشروع الربط", "عميل", "C-2", new DateOnly(2027, 1, 1), 5_000_000_00L,
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), null));
+        return project.Id;
+    }
+
+    private static CertificateService Certificates(TestDb t, BunyanDbContext db) =>
+        new(db, t.Authorizer, t.Session, t.Audit(db),
+            new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+
+    [Fact]
+    public async Task Subcontractor_certificate_links_to_a_party_and_keeps_its_text_name()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var parties = new PartyService(db, t.Session, t.Authorizer, t.Audit(db));
+        var subcontractor = await parties.CreateAsync(new SavePartyRequest(
+            PartyKind.Subcontractor, "S-7", "مقاول النجارة", null, null, null));
+
+        var projectId = await ProjectAsync(t);
+        var certificates = Certificates(t, db);
+        var created = await certificates.CreateAsync(new CreateCertificateRequest(
+            projectId, CertificateKind.Subcontractor, "اسم قديم مكتوب يدويًا",
+            new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 31), 0, 0, null,
+            [new CertificateLineInput("أعمال نجارة", "م3", 1, 1_000_00L)], subcontractor.Id));
+
+        Assert.Equal("اسم قديم مكتوب يدويًا", created.PayeeName);
+        var stored = await db.Certificates.SingleAsync(c => c.Id == created.Id);
+        Assert.Equal(subcontractor.Id, stored.PayeePartyId);
+    }
+
+    [Fact]
+    public async Task Linking_a_certificate_to_a_customer_party_is_refused()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var parties = new PartyService(db, t.Session, t.Authorizer, t.Audit(db));
+        var customer = await parties.CreateAsync(new SavePartyRequest(
+            PartyKind.Customer, "C-7", "عميل", null, null, null));
+
+        var projectId = await ProjectAsync(t);
+        var failure = await Assert.ThrowsAsync<BunyanException>(() => Certificates(t, db).CreateAsync(
+            new CreateCertificateRequest(projectId, CertificateKind.Subcontractor, "مقاول",
+                new DateOnly(2027, 3, 1), new DateOnly(2027, 3, 31), 0, 0, null,
+                [new CertificateLineInput("أعمال", "م3", 1, 1_000_00L)], customer.Id)));
+
+        Assert.Equal(BunyanError.InvalidRequest, failure.Error);
+    }
+}
