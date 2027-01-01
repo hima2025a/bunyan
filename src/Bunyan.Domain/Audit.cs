@@ -41,6 +41,9 @@ public enum AuditAction
     PayrollRunPosted = 35,
     ChequeRegistered = 36,
     ChequeSettled = 37,
+    PeriodClosed = 38,
+    PeriodReopened = 39,
+    YearClosed = 40,
 }
 
 /// <summary>

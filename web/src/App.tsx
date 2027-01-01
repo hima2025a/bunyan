@@ -3,14 +3,14 @@ import {
   api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, CHEQUE_KINDS, CHEQUE_STATUS, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type AccountBalanceRow, type AgeingRow, type Cheque, type ChequeTotal, type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type AccountBalanceRow, type AgeingRow, type FiscalPeriod, type OpeningBalance, type Cheque, type ChequeTotal, type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -168,6 +168,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'cheques', label: 'الشيكات والبنوك', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'financial', label: 'التقارير المالية', permission: P.ViewAccounting },
+    { id: 'closing', label: 'الإقفال', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
@@ -215,6 +216,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'cheques' && <ChequesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'financial' && <FinancialReportsScreen />}
+        {screen === 'closing' && <ClosingScreen canClose={can(P.CancelDocuments)} />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
@@ -1911,6 +1913,97 @@ function FinancialReportsScreen() {
             </tr>
           ))}
           {ageing.length === 0 && <tr><td colSpan={7} className="muted">لا مديونيات بعد.</td></tr>}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+function ClosingScreen({ canClose }: { canClose: boolean }) {
+  const [year, setYear] = useState('2027');
+  const [periods, setPeriods] = useState<FiscalPeriod[]>([]);
+  const [opening, setOpening] = useState<OpeningBalance[]>([]);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const numericYear = Number(year);
+      setPeriods(await api.closingPeriods(numericYear));
+      setOpening(await api.openingBalances(numericYear));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, [year]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function act(action: 'close' | 'reopen', month: number) {
+    try {
+      if (action === 'close') await api.closeMonth(Number(year), month);
+      else await api.reopenMonth(Number(year), month);
+      setMessage('');
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function closeYear() {
+    try {
+      setPeriods(await api.closeYear(Number(year)));
+      setMessage(`أُقفلت سنة ${year} وفُتحت شهور ${Number(year) + 1}.`);
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>الإقفال</h2>
+      <p className="muted">إقفال الشهر يمنع الترحيل فيه. إقفال السنة يُقفل شهورها ويفتح شهور السنة التالية. الأرصدة الافتتاحية تُقرأ من الدفتر بلا قيود جديدة.</p>
+      {error && <p className="error" data-testid="closing-error">{error}</p>}
+      {message && <p data-testid="closing-message">{message}</p>}
+
+      <div className="row">
+        <label>السنة<input data-testid="closing-year" value={year} onChange={(e) => setYear(e.target.value)} /></label>
+        <label>&nbsp;
+          {canClose && <button data-testid="closing-year-close" onClick={closeYear}>إقفال السنة {year}</button>}
+        </label>
+      </div>
+
+      <table data-testid="periods-table">
+        <thead><tr><th>الشهر</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {periods.map((period) => (
+            <tr key={period.month} data-testid={`period-${period.year}-${period.month}`}>
+              <td>{MONTH_NAMES[period.month - 1]}</td>
+              <td>{period.isClosed ? 'مقفل' : 'مفتوح'}</td>
+              <td className="actions">
+                {canClose && !period.isClosed && <button onClick={() => act('close', period.month)}>إقفال</button>}
+                {canClose && period.isClosed && <button onClick={() => act('reopen', period.month)}>إعادة فتح</button>}
+              </td>
+            </tr>
+          ))}
+          {periods.length === 0 && <tr><td colSpan={3} className="muted">لا فترات لهذه السنة.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>الأرصدة الافتتاحية لسنة {year}</h3>
+      <table data-testid="opening-table">
+        <thead><tr><th>الحساب</th><th>الرصيد</th></tr></thead>
+        <tbody>
+          {opening.map((row) => (
+            <tr key={row.accountId}>
+              <td>{row.code} — {row.name}</td>
+              <td>{money(row.balance)}</td>
+            </tr>
+          ))}
+          {opening.length === 0 && <tr><td colSpan={2} className="muted">لا أرصدة سابقة.</td></tr>}
         </tbody>
       </table>
     </section>

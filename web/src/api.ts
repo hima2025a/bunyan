@@ -76,6 +76,9 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type FiscalPeriod = { year: number; month: number; isClosed: boolean };
+export type OpeningBalance = { accountId: string; code: string; name: string; balance: number };
+
 export type TrialBalanceRow = { accountId: string; code: string; name: string; debit: number; credit: number; balance: number };
 export type LedgerRow = { entryDate: string; docType: string; docNumber: number; description: string; debit: number; credit: number; runningBalance: number };
 export type AccountBalanceRow = { accountId: string; code: string; name: string; balance: number };
@@ -249,6 +252,14 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  closingPeriods: (year: number) => request<FiscalPeriod[]>(`/api/closing/periods?year=${year}`),
+  closeMonth: (year: number, month: number) =>
+    request<{ closed: boolean }>(`/api/closing/months/${year}/${month}/close`, { method: 'POST' }),
+  reopenMonth: (year: number, month: number) =>
+    request<{ reopened: boolean }>(`/api/closing/months/${year}/${month}/reopen`, { method: 'POST' }),
+  closeYear: (year: number) => request<FiscalPeriod[]>(`/api/closing/years/${year}/close`, { method: 'POST' }),
+  openingBalances: (year: number) => request<OpeningBalance[]>(`/api/closing/opening-balances?year=${year}`),
 
   trialBalance: () => request<TrialBalanceRow[]>('/api/reports/trial-balance'),
   ledger: (accountId: string) => request<LedgerRow[]>(`/api/reports/ledger/${accountId}`),

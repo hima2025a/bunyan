@@ -212,6 +212,15 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('balance-row-4100')).toContainText('١٠٠٬٠٠٠');
   await expect(page.getByTestId('cash-bank-table')).toContainText('نقدية');
 
+  // 3.17) الإقفال: إقفال يناير ثم إعادة فتحه
+  await page.getByTestId('nav-closing').click();
+  const january = page.getByTestId('period-2027-1');
+  await expect(january).toContainText('مفتوح');
+  await january.getByRole('button', { name: 'إقفال' }).click();
+  await expect(january).toContainText('مقفل');
+  await january.getByRole('button', { name: 'إعادة فتح' }).click();
+  await expect(january).toContainText('مفتوح');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

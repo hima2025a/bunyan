@@ -36,6 +36,7 @@ builder.Services.AddScoped<IEquipmentService, EquipmentService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IChequeService, ChequeService>();
 builder.Services.AddScoped<IFinancialReportService, FinancialReportService>();
+builder.Services.AddScoped<IClosingService, ClosingService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -354,6 +355,30 @@ app.MapGet("/api/reports/project-movement/{projectId:guid}", (Guid projectId, IF
 
 app.MapGet("/api/reports/ageing", (IFinancialReportService reports, CancellationToken ct) =>
     Guard(async () => Results.Ok(await reports.AgeingAsync(ct))));
+
+// ---------- الإقفال ----------
+app.MapGet("/api/closing/periods", (int year, IClosingService closing, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await closing.PeriodsAsync(year, ct))));
+
+app.MapPost("/api/closing/months/{year:int}/{month:int}/close", (int year, int month, IClosingService closing, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await closing.CloseMonthAsync(year, month, ct);
+        return Results.Ok(new { closed = true });
+    }));
+
+app.MapPost("/api/closing/months/{year:int}/{month:int}/reopen", (int year, int month, IClosingService closing, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await closing.ReopenMonthAsync(year, month, ct);
+        return Results.Ok(new { reopened = true });
+    }));
+
+app.MapPost("/api/closing/years/{year:int}/close", (int year, IClosingService closing, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await closing.CloseYearAsync(year, ct))));
+
+app.MapGet("/api/closing/opening-balances", (int year, IClosingService closing, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await closing.OpeningBalancesAsync(year, ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 
