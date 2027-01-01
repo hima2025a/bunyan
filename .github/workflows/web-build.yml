@@ -1,0 +1,108 @@
+name: web-build
+
+# بناء حزمة تشغيل ويندوز للواجهة الويب: ينشر الـAPI وينسخ الواجهة في wwwroot،
+# ثم يشغّل الـexe فعليًا ويتحقق من الصفحة والتجهيز والدخول وواجهة API قبل الحزم.
+on: workflow_dispatch
+
+jobs:
+  publish-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: بناء الواجهة إلى wwwroot
+        shell: pwsh
+        run: |
+          cd web
+          npm ci
+          npm run build
+
+      - name: نشر الـAPI لويندوز
+        shell: pwsh
+        run: dotnet publish src/Bunyan.Api -c Release -r win-x64 --self-contained false -o publish
+
+      - name: التحقق من وجود الواجهة داخل النشر
+        shell: pwsh
+        run: |
+          if (-not (Test-Path publish/wwwroot/index.html)) { throw "wwwroot/index.html غير موجود في النشر" }
+          Get-ChildItem publish/wwwroot | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          Get-ChildItem publish | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+
+      - name: تشغيل فعلي: الصفحة والتجهيز والدخول وواجهة API
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:ASPNETCORE_URLS = 'http://127.0.0.1:5099'
+          $env:BUNYAN_CONNECTION = 'Data Source=' + (Join-Path $env:RUNNER_TEMP 'smoke.db')
+          $exe = Join-Path $PWD 'publish/Bunyan.Api.exe'
+          if (-not (Test-Path $exe)) { throw "الملف التنفيذي غير موجود: $exe" }
+          $p = Start-Process -FilePath $exe -PassThru -RedirectStandardOutput smoke-out.log -RedirectStandardError smoke-err.log
+          try {
+            $health = $null
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep -Seconds 1
+              try { $health = Invoke-RestMethod 'http://127.0.0.1:5099/api/health' -TimeoutSec 2; break } catch {}
+              if ($p.HasExited) { throw "التطبيق خرج أثناء الإقلاع برمز $($p.ExitCode)" }
+            }
+            if (-not $health) { throw "الخدمة لم تستجب على 5099 خلال 60 ثانية" }
+            Write-Host "health: $($health | ConvertTo-Json -Compress)"
+
+            $page = Invoke-WebRequest 'http://127.0.0.1:5099/' -UseBasicParsing
+            Write-Host "GET / status=$($page.StatusCode) length=$($page.Content.Length)"
+            if ($page.Content -notmatch '<div id="root"') { throw "الصفحة الجذرية ليست واجهة React" }
+
+            $setupBody = @{
+              companyName = 'شركة الاختبار'
+              countryCode = 'EG'
+              currencyCode = 'EGP'
+              administratorUserName = 'admin'
+              administratorDisplayName = 'مدير النظام'
+              password = 'Web-Admin-2027!'
+              confirmPassword = 'Web-Admin-2027!'
+            } | ConvertTo-Json
+            $setup = Invoke-WebRequest 'http://127.0.0.1:5099/api/setup' -Method Post -ContentType 'application/json' -Body $setupBody -UseBasicParsing
+            Write-Host "setup status=$($setup.StatusCode)"
+
+            $session = $null
+            $loginBody = @{ userName = 'admin'; password = 'Web-Admin-2027!' } | ConvertTo-Json
+            $login = Invoke-WebRequest 'http://127.0.0.1:5099/api/auth/login' -Method Post -ContentType 'application/json' -Body $loginBody -SessionVariable session -UseBasicParsing
+            Write-Host "login status=$($login.StatusCode) body=$($login.Content)"
+
+            $me = Invoke-RestMethod 'http://127.0.0.1:5099/api/auth/me' -WebSession $session
+            Write-Host "me: $($me | ConvertTo-Json -Compress)"
+
+            $projects = Invoke-RestMethod 'http://127.0.0.1:5099/api/projects' -WebSession $session
+            Write-Host "projects: $($projects | ConvertTo-Json -Compress)"
+
+            $anon = $null
+            try { $anon = Invoke-WebRequest 'http://127.0.0.1:5099/api/users' -UseBasicParsing } catch { $anon = $_.Exception.Response }
+            Write-Host "anon /api/users status=$([int]$anon.StatusCode)"
+
+            Write-Host "SMOKE OK"
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Write-Host '--- stdout ---'
+            Get-Content smoke-out.log -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+            Write-Host '--- stderr ---'
+            Get-Content smoke-err.log -ErrorAction SilentlyContinue | Select-Object -Last 40 | Write-Host
+          }
+
+      - name: حزم النشر
+        shell: pwsh
+        run: |
+          Compress-Archive -Path publish/* -DestinationPath bunyan-web-win-x64.zip -Force
+          Get-Item bunyan-web-win-x64.zip | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          Get-FileHash bunyan-web-win-x64.zip -Algorithm SHA256 | Format-Table | Out-String | Write-Host
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bunyan-web-win-x64
+          path: bunyan-web-win-x64.zip
