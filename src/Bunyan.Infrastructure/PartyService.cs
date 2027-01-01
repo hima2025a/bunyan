@@ -111,4 +111,63 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
 
     private static PartyView View(Party p) =>
         new(p.Id, p.Kind, p.Code, p.Name, p.Phone, p.TaxNumber, p.Address, p.IsActive);
+
+    public async Task<PartyStatementView> StatementAsync(Guid partyId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var party = await FindAsync(partyId, ct);
+        var rows = new List<(DateOnly Date, string Document, string Reference, long Debit, long Credit)>();
+        string note;
+
+        if (party.Kind == PartyKind.Customer)
+        {
+            // الربط أولًا؛ ومستخلصات المشروعات القديمة التي بلا ربط تُطابق بالاسم النصي.
+            var certificates = await (from c in db.Certificates.AsNoTracking()
+                                      join p in db.Projects.AsNoTracking() on c.ProjectId equals p.Id
+                                      where c.CompanyId == CompanyId
+                                            && c.Status == CertificateStatus.Posted
+                                            && c.Kind == CertificateKind.Client
+                                            && (p.CustomerId == partyId || (p.CustomerId == null && p.ClientName == party.Name))
+                                      select new { c.PeriodTo, c.Year, c.Number, c.NetValue, p.Code })
+                .ToListAsync(ct);
+
+            rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص عميل {c.Year}/{c.Number}",
+                c.Code, c.NetValue, 0L)));
+            note = "الكشف يشمل مستخلصات العملاء المرحّلة للمشروعات المرتبطة بهذا العميل، أو التي تحمل اسمه النصي.";
+        }
+        else
+        {
+            var certificates = await db.Certificates.AsNoTracking()
+                .Where(c => c.CompanyId == CompanyId
+                            && c.Status == CertificateStatus.Posted
+                            && c.Kind != CertificateKind.Client
+                            && (c.PayeePartyId == partyId || (c.PayeePartyId == null && c.PayeeName == party.Name)))
+                .Select(c => new { c.PeriodTo, c.Year, c.Number, c.NetValue })
+                .ToListAsync(ct);
+
+            rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص مقاول {c.Year}/{c.Number}",
+                "مستخلص", 0L, c.NetValue)));
+
+            var payments = await db.Payments.AsNoTracking()
+                .Where(p => p.CompanyId == CompanyId && p.PartyName == party.Name)
+                .Select(p => new { p.PaymentDate, p.Amount, p.Reference })
+                .ToListAsync(ct);
+
+            rows.AddRange(payments.Select(p => (p.PaymentDate, "سند دفع", p.Reference ?? "", p.Amount, 0L)));
+            note = "الكشف يشمل مستخلصات المقاول المرحّلة المرتبطة به أو التي تحمل اسمه النصي، والمدفوعات المسجّلة باسمه.";
+        }
+
+        long balance = 0;
+        var lines = rows
+            .OrderBy(r => r.Date).ThenBy(r => r.Document, StringComparer.Ordinal)
+            .Select(r =>
+            {
+                balance += r.Debit - r.Credit;
+                return new PartyStatementLine(r.Date, r.Document, r.Reference, r.Debit, r.Credit, balance);
+            })
+            .ToList();
+
+        return new PartyStatementView(party.Id, party.Kind, party.Code, party.Name, balance, lines, note);
+    }
 }

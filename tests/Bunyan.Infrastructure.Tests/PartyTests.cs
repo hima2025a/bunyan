@@ -198,3 +198,76 @@ public sealed class CertificatePayeeLinkTests
         Assert.Equal(BunyanError.InvalidRequest, failure.Error);
     }
 }
+
+/// <summary>كشف حساب الطرف: يجمع المستندات المرحّلة بالربط أو بالاسم النصي، والرصيد جارٍ.</summary>
+public sealed class PartyStatementTests
+{
+    private static PartyService Parties(TestDb t, BunyanDbContext db) =>
+        new(db, t.Session, t.Authorizer, t.Audit(db));
+
+    private static CertificateService Certificates(TestDb t, BunyanDbContext db) =>
+        new(db, t.Authorizer, t.Session, t.Audit(db), new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+
+    [Fact]
+    public async Task Customer_statement_collects_posted_client_certificates_of_linked_projects()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var customer = await Parties(t, db).CreateAsync(new SavePartyRequest(
+            PartyKind.Customer, "C-ST", "شركة الإسكان", null, null, null));
+
+        var projects = new ProjectService(db, t.Authorizer, t.Session, t.Audit(db));
+        var project = await projects.CreateAsync(new CreateProjectRequest(
+            "PRJ-ST", "برج الكشف", "شركة الإسكان", "C-3", new DateOnly(2027, 1, 1), 5_000_000_00L,
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), null, customer.Id));
+
+        var certificates = Certificates(t, db);
+        var certificate = await certificates.CreateAsync(new CreateCertificateRequest(
+            project.Id, CertificateKind.Client, "", new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 0, 0, null,
+            [new CertificateLineInput("أعمال", "م3", 1, 1_000_00L)]));
+        await certificates.ApproveAsync(certificate.Id);
+        await certificates.PostAsync(certificate.Id, Guid.CreateVersion7());
+
+        var statement = await Parties(t, db).StatementAsync(customer.Id);
+
+        Assert.Single(statement.Lines);
+        Assert.Equal(1_000_00L, statement.Lines[0].Debit);
+        Assert.Equal(1_000_00L, statement.ClosingBalance);   // مدين: مستحق على العميل
+    }
+
+    [Fact]
+    public async Task Subcontractor_statement_has_certificates_credit_and_payments_debit()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var subcontractor = await Parties(t, db).CreateAsync(new SavePartyRequest(
+            PartyKind.Subcontractor, "S-ST", "مقاول النجارة", null, null, null));
+
+        var projects = new ProjectService(db, t.Authorizer, t.Session, t.Audit(db));
+        var project = await projects.CreateAsync(new CreateProjectRequest(
+            "PRJ-SUB", "برج المقاول", "عميل", "C-4", new DateOnly(2027, 1, 1), 5_000_000_00L,
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), null));
+
+        var certificates = Certificates(t, db);
+        var certificate = await certificates.CreateAsync(new CreateCertificateRequest(
+            project.Id, CertificateKind.Subcontractor, "مقاول النجارة",
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 0, 0, null,
+            [new CertificateLineInput("نجارة", "م3", 1, 500_00L)], subcontractor.Id));
+        await certificates.ApproveAsync(certificate.Id);
+        await certificates.PostAsync(certificate.Id, Guid.CreateVersion7());
+
+        var payments = new PaymentService(db, t.Authorizer, t.Session, t.Audit(db),
+            new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+        await payments.CreateAsync(new CreatePaymentRequest(
+            "مقاول النجارة", project.Id, new DateOnly(2027, 2, 5), 200_00L, PaymentMethod.Cash, "س-1", null),
+            Guid.CreateVersion7());
+
+        var statement = await Parties(t, db).StatementAsync(subcontractor.Id);
+
+        Assert.Equal(2, statement.Lines.Count);
+        Assert.Equal(-500_00L, statement.Lines[0].Balance);   // دائن: مستحق للمقاول
+        Assert.Equal(-300_00L, statement.ClosingBalance);      // بعد سداد ٢٠٠
+    }
+}

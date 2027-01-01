@@ -264,6 +264,12 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('nav-audit').click();
   await expect(page.getByTestId('audit-table')).toContainText('Project');
 
+  // 6.06) كشف حساب العميل: يعرض مستخلص العميل المرحّل
+  await page.getByTestId('nav-parties').click();
+  await page.getByTestId('party-statement-CL-1').click();
+  await expect(page.getByTestId('party-statement-table')).toContainText('مستخلص عميل');
+  await expect(page.getByTestId('party-statement-balance')).toContainText('الرصيد');
+
   // 6.07) دليل الحسابات: إضافة حساب جديد يظهر في الدليل
   await page.getByTestId('nav-accounts').click();
   await page.getByTestId('account-code').fill('3100');

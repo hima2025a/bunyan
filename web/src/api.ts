@@ -177,6 +177,15 @@ export type Party = {
   phone: string | null; taxNumber: string | null; address: string | null; isActive: boolean;
 };
 
+export type PartyStatementLine = {
+  date: string; document: string; reference: string; debit: number; credit: number; balance: number;
+};
+
+export type PartyStatement = {
+  partyId: string; kind: number; code: string; name: string;
+  closingBalance: number; lines: PartyStatementLine[]; note: string;
+};
+
 export type SaveParty = {
   kind: number; code: string; name: string;
   phone: string | null; taxNumber: string | null; address: string | null;
@@ -281,6 +290,7 @@ export const api = {
     request<Account>(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   parties: (kind?: number) => request<Party[]>(`/api/parties${kind === undefined ? '' : `?kind=${kind}`}`),
+  partyStatement: (id: string) => request<PartyStatement>(`/api/parties/${id}/statement`),
   createParty: (body: SaveParty) => request<Party>('/api/parties', { method: 'POST', body: JSON.stringify(body) }),
   updateParty: (id: string, body: SaveParty) =>
     request<Party>(`/api/parties/${id}`, { method: 'PUT', body: JSON.stringify(body) }),

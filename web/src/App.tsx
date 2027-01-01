@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -2140,6 +2140,7 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
   const [address, setAddress] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [statement, setStatement] = useState<PartyStatement | null>(null);
 
   const load = useCallback(async () => {
     setParties(await api.parties(kind));
@@ -2156,6 +2157,13 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
       setMessage(`تم إضافة ${PARTY_KINDS[party.kind]} ${party.code} — ${party.name}`);
       setCode(''); setName(''); setPhone(''); setTaxNumber(''); setAddress('');
       await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  async function showStatement(party: Party) {
+    setError(''); setMessage('');
+    try {
+      setStatement(await api.partyStatement(party.id));
     } catch (e) { setError((e as ApiError).message); }
   }
 
@@ -2210,6 +2218,9 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
               <td>{party.taxNumber ?? ''}</td>
               <td>{party.isActive ? 'نشط' : 'موقوف'}</td>
               <td>
+                <button data-testid={`party-statement-${party.code}`} onClick={() => showStatement(party)}>
+                  كشف حساب
+                </button>
                 {canManage && (
                   <button data-testid={`party-toggle-${party.code}`} onClick={() => toggle(party)}>
                     {party.isActive ? 'إيقاف' : 'تنشيط'}
@@ -2220,6 +2231,31 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
           ))}
         </tbody>
       </table>
+
+      {statement && (
+        <div className="card">
+          <h3 data-testid="party-statement-title">كشف حساب {statement.code} — {statement.name}</h3>
+          <p className="muted">{statement.note}</p>
+          <table data-testid="party-statement-table">
+            <thead>
+              <tr><th>التاريخ</th><th>المستند</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
+            </thead>
+            <tbody>
+              {statement.lines.map((line, index) => (
+                <tr key={`${line.document}-${index}`}>
+                  <td>{line.date}</td>
+                  <td>{line.document}</td>
+                  <td>{line.reference}</td>
+                  <td>{money(line.debit)}</td>
+                  <td>{money(line.credit)}</td>
+                  <td>{money(line.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p data-testid="party-statement-balance">الرصيد: {money(statement.closingBalance)} (موجب = مستحق على الطرف، سالب = مستحق له)</p>
+        </div>
+      )}
     </section>
   );
 }

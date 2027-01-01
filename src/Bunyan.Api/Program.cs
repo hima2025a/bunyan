@@ -200,6 +200,9 @@ app.MapPost("/api/parties", (SavePartyRequest request, IPartyService parties, Ca
 app.MapPut("/api/parties/{id:guid}", (Guid id, SavePartyRequest request, IPartyService parties, CancellationToken ct) =>
     Guard(async () => Results.Ok(await parties.UpdateAsync(id, request, ct))));
 
+app.MapGet("/api/parties/{id:guid}/statement", (Guid id, IPartyService parties, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await parties.StatementAsync(id, ct))));
+
 app.MapPost("/api/parties/{id:guid}/active", (Guid id, PartyActiveRequest request, IPartyService parties, CancellationToken ct) =>
     Guard(async () => Results.Ok(await parties.SetActiveAsync(id, request.Active, ct))));
 
