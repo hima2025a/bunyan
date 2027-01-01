@@ -149,6 +149,14 @@ public partial class App : System.Windows.Application
     private void ExitApp(string reason)
     {
         UiLog.Write($"إغلاق التطبيق: {reason}");
+
+        // الخروج الصريح هو الوحيد الذي يسمح بإغلاق الشاشة الرئيسية من خارجها.
+        foreach (Window window in Windows)
+        {
+            if (window is MainWindow main)
+                main.AllowClose();
+        }
+
         Shutdown();
     }
 

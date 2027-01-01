@@ -160,6 +160,56 @@ public sealed class UiDriver : IDisposable
         }
     }
 
+    /// <summary>مقبض النافذة الأصلي (HWND)، أو 0 إن لم يكن متاحًا.</summary>
+    public static long HandleOf(Window window)
+    {
+        try
+        {
+            return window.Properties.NativeWindowHandle.ValueOrDefault.ToInt64();
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static string SafeAutomationId(Window window)
+    {
+        try
+        {
+            return window.Properties.AutomationId.ValueOrDefault ?? "";
+        }
+        catch (Exception)
+        {
+            return "(غير متاح)";
+        }
+    }
+
+    /// <summary>يسرد كل النوافذ العليا بمقبضها وعنوانها ومعرّفها: يثبت أي نافذة تُغلق.</summary>
+    public void LogWindows(string label)
+    {
+        Console.WriteLine($"[ui] النوافذ المفتوحة {label}:");
+        try
+        {
+            foreach (var window in _application.GetAllTopLevelWindows(_automation))
+                Console.WriteLine($"      مقبض {HandleOf(window)} | «{SafeName(window)}» | AutomationId «{SafeAutomationId(window)}»");
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine($"      تعذّر سرد النوافذ: {exception.Message}");
+        }
+    }
+
+    /// <summary>يفشل برسالة تسمّي النافذتين لو كانا في الحقيقة نافذة واحدة.</summary>
+    public static void AssertDifferentWindow(Window first, Window second, string firstName, string secondName)
+    {
+        var a = HandleOf(first);
+        var b = HandleOf(second);
+        if (a != 0 && a == b)
+            throw new InvalidOperationException(
+                $"{firstName} و{secondName} لهما نفس المقبض {a}: الطلب يستهدف نافذة واحدة.");
+    }
+
     private static string SafeName(Window window)
     {
         try
@@ -209,6 +259,7 @@ public sealed class UiDriver : IDisposable
     public void Close(Window window)
     {
         var title = SafeName(window);
+        Console.WriteLine($"[ui] على وشك إغلاق: العنوان «{title}» | AutomationId «{SafeAutomationId(window)}» | المقبض {HandleOf(window)}");
 
         if (window.Patterns.Window.TryGetPattern(out var pattern))
         {
@@ -234,6 +285,13 @@ public sealed class UiDriver : IDisposable
         if (_application.HasExited)
             throw new InvalidOperationException(
                 $"إغلاق النافذة «{title}» أنهى التطبيق كله." + Environment.NewLine + CollectDiagnostics());
+
+        // النافذة ما زالت مفتوحة: الطلب لم يصل إليها. نسجّل ذلك بوضوح بدل إخفائه.
+        if (SafeName(window) is not ("(نافذة مغلقة)" or ""))
+        {
+            Console.WriteLine($"[ui] تنبيه: النافذة «{title}» ما زالت مفتوحة بعد طلب الإغلاق (المقبض {HandleOf(window)}).");
+            LogWindows("بعد طلب الإغلاق");
+        }
 
         Console.WriteLine($"[ui] أُغلقت النافذة «{title}»");
     }

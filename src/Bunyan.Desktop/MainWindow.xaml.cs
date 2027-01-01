@@ -14,13 +14,33 @@ public partial class MainWindow : Window
     /// <summary>صحيح لو أغلق المستخدم النافذة بتسجيل الخروج لا بإغلاق التطبيق.</summary>
     public bool SignOutRequested { get; private set; }
 
+    /// <summary>يُضبط فقط من داخل التطبيق (تسجيل خروج أو خروج صريح) قبل الإغلاق.</summary>
+    private bool _allowClose;
+
     public MainWindow(DatabaseStatus status, IServiceProvider services)
     {
         InitializeComponent();
         _services = services;
 
-        // تشخيص: أي شيء يُغلق الشاشة الرئيسية يُكتب في السجل مع مسار النداء.
-        Closing += (_, _) => UiLog.Write($"طلب إغلاق الشاشة الرئيسية (شاشات مفتوحة: {OwnedWindows.Count})" + Environment.NewLine + Environment.StackTrace);
+        // طلب إغلاق من خارج التطبيق (رسالة WM_CLOSE لا نعرف مصدرها) لا يُنهي الجلسة:
+        // يُلغى ويُسجَّل. الإغلاق الحقيقي يمر عبر AllowClose من تسجيل الخروج أو الخروج الصريح.
+        Closing += (_, args) =>
+        {
+            if (_allowClose)
+                return;
+
+            if (OwnedWindows.Count > 0)
+            {
+                args.Cancel = true;
+                UiLog.Write($"أُلغي طلب إغلاق خارجي للشاشة الرئيسية (شاشات مفتوحة: {OwnedWindows.Count})"
+                            + Environment.NewLine + Environment.StackTrace);
+                return;
+            }
+
+            // لا شاشات مفتوحة: إغلاق مقصود من المستخدم للنافذة، يُنفَّذ كخروج عادي.
+            _allowClose = true;
+            UiLog.Write("طلب إغلاق الشاشة الرئيسية بلا شاشات مفتوحة: يُنفَّذ كخروج");
+        };
 
         var user = services.GetRequiredService<IUserContext>();
         ProjectsButton.Visibility = user.Has(Permission.ManageMasterData) || user.Has(Permission.ViewAccounting)
@@ -46,6 +66,9 @@ public partial class MainWindow : Window
             : $"مشاكل: migrations معلّقة ({status.PendingMigrations.Count})، حمايات ناقصة ({status.MissingGuards.Count}).";
     }
 
+    /// <summary>يسمح بالإغلاق من داخل التطبيق (تسجيل الخروج أو الخروج الصريح).</summary>
+    public void AllowClose() => _allowClose = true;
+
     private async void OnSignOutClick(object sender, RoutedEventArgs e)
     {
         await _services.GetRequiredService<IAuthenticationService>().SignOutAsync();
@@ -55,6 +78,7 @@ public partial class MainWindow : Window
             owned.Close();
 
         SignOutRequested = true;
+        _allowClose = true;
         Close();
     }
 

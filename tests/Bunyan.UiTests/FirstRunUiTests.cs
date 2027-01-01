@@ -58,6 +58,8 @@ public sealed class FirstRunUiTests
             viewerItem.Select();
             ui.Click(users, "Users.Create");
             Thread.Sleep(1000);
+            ui.LogWindows("قبل إغلاق شاشة المستخدمين");
+            UiDriver.AssertDifferentWindow(users, main, "شاشة المستخدمين", "الشاشة الرئيسية");
             ui.Close(users);
             Assert.True(ui.ElementExists(main, "Main.Roles"), "الشاشة الرئيسية أُغلقت بعد إغلاق شاشة المستخدمين.");
 
