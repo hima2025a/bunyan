@@ -60,7 +60,7 @@ public sealed class TestDb : IAsyncDisposable
         }
         else
         {
-            t._options = SqliteDatabase.Options($"Data Source={t.SqlitePath};Foreign Keys=True;Pooling=False");
+            t._options = SqliteDatabase.Options($"Data Source={t.SqlitePath};Foreign Keys=True");
         }
 
         if (interceptors.Length > 0)

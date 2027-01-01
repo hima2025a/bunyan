@@ -42,7 +42,9 @@ builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
+builder.Services.AddSingleton(SessionLifetimeFrom(builder.Configuration));
 builder.Services.AddSingleton<SessionCookie>();
+builder.Services.AddSingleton<LoginThrottle>();
 
 var app = builder.Build();
 
@@ -59,12 +61,42 @@ app.Logger.LogInformation("BUNYAN API: {Provider} | مستندات {Documents} |
 app.Use(async (context, next) =>
 {
     var cookie = context.RequestServices.GetRequiredService<SessionCookie>();
-    if (cookie.TryRead(context, out var payload) && payload is not null)
+    if (cookie.TryRead(context, out var ticket) && ticket is not null)
     {
         var session = context.RequestServices.GetRequiredService<UserSession>();
         session.SignIn(
-            new AppUser { Id = payload.UserId, CompanyId = payload.CompanyId, DisplayName = payload.DisplayName },
-            (Permission)payload.Permissions);
+            new AppUser { Id = ticket.UserId, CompanyId = ticket.CompanyId, DisplayName = ticket.DisplayName },
+            (Permission)ticket.Permissions);
+
+        // تجديد انزلاقي: الجلسة النشطة تُمدَّد، والخاملة تنتهي عند حدها.
+        cookie.Touch(context, ticket);
+    }
+
+    await next();
+});
+
+// حماية CSRF: كل طلب متغيّر يجب أن يكون من نفس هوية التطبيق.
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        var verdict = CrossOriginGuard.Check(
+            context.Request.Method,
+            context.Request.Headers.Origin,
+            context.Request.Headers.Referer,
+            context.Request.Headers["Sec-Fetch-Site"],
+            context.Request.Host.Value);
+
+        if (verdict != CrossOriginVerdict.Allowed)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                error = verdict == CrossOriginVerdict.BlockedCrossSite ? "CrossSiteBlocked" : "CrossOriginBlocked",
+                message = "تم رفض الطلب لأنه قادم من مصدر آخر.",
+            });
+            return;
+        }
     }
 
     await next();
@@ -103,12 +135,26 @@ app.MapPost("/api/setup", async (SetupRequest request, ISetupService setup, Canc
 
 // ---------- الدخول والخروج ----------
 app.MapPost("/api/auth/login", async (SignInRequest request, IAuthenticationService authentication,
-    SessionCookie cookie, HttpContext context, CancellationToken ct) =>
+    SessionCookie cookie, LoginThrottle throttle, HttpContext context, CancellationToken ct) =>
 {
+    var key = LoginThrottleKey(context);
+    var now = DateTime.UtcNow;
+
+    if (throttle.IsBlocked(key, now))
+        return Results.Json(new
+        {
+            error = "TooManyAttempts",
+            message = "محاولات دخول كثيرة من هذا الجهاز. انتظر عشر دقائق ثم حاول مرة أخرى.",
+        }, statusCode: 429);
+
     var result = await authentication.SignInAsync(request, ct);
     if (!result.Success)
+    {
+        throttle.RecordFailure(key, now);
         return Results.Json(new { error = result.Failure?.ToString(), message = "اسم المستخدم أو كلمة المرور غير صحيحة." }, statusCode: 401);
+    }
 
+    throttle.Reset(key);
     cookie.Write(context, result);
     return Results.Ok(new { displayName = result.DisplayName, permissions = (int)result.Permissions });
 });
@@ -120,9 +166,16 @@ app.MapPost("/api/auth/logout", async (IAuthenticationService authentication, Se
     return Results.Ok(new { signedOut = true });
 });
 
-app.MapGet("/api/auth/me", (IUserContext session) => session.IsAuthenticated
+app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => session.IsAuthenticated
     ? Results.Ok(new { displayName = session.DisplayName, permissions = (int)session.Permissions, userId = session.UserId, companyId = session.CompanyId })
-    : Results.Json(new { error = "NotAuthenticated" }, statusCode: 401));
+    : Results.Json(new
+    {
+        error = "NotAuthenticated",
+        sessionExpired = context.Items.ContainsKey(SessionCookie.ExpiredItemKey),
+        message = context.Items.ContainsKey(SessionCookie.ExpiredItemKey)
+            ? "انتهت الجلسة. سجّل الدخول من جديد."
+            : "يجب تسجيل الدخول أولًا.",
+    }, statusCode: 401));
 
 // ---------- المستخدمون ----------
 app.MapGet("/api/users", (IUserManagementService users, CancellationToken ct) =>
@@ -528,6 +581,21 @@ app.MapGet("/print/cheque/{id:guid}", async (Guid id, IChequeService cheques,
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 
 app.MapFallbackToFile("index.html");
+
+static SessionLifetime SessionLifetimeFrom(IConfiguration configuration)
+{
+    var absolute = configuration.GetValue<double?>("Bunyan:Session:AbsoluteHours");
+    var idle = configuration.GetValue<double?>("Bunyan:Session:IdleMinutes");
+    var defaults = SessionLifetime.Default;
+
+    return new SessionLifetime(
+        absolute is > 0 ? TimeSpan.FromHours(absolute.Value) : defaults.Absolute,
+        idle is > 0 ? TimeSpan.FromMinutes(idle.Value) : defaults.Idle,
+        defaults.RenewAfter);
+}
+
+static string LoginThrottleKey(HttpContext context) =>
+    context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 app.Run();
 

@@ -181,12 +181,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
 
-  if (response.status === 401) {
-    throw new ApiError('NotAuthenticated', 'يجب تسجيل الدخول أولًا.', 401);
-  }
-
   const text = await response.text();
   const body = text ? JSON.parse(text) : null;
+
+  if (response.status === 401) {
+    throw new ApiError('NotAuthenticated', body?.message ?? 'يجب تسجيل الدخول أولًا.', 401);
+  }
 
   if (!response.ok) {
     throw new ApiError(body?.error ?? 'Error', body?.message ?? 'تعذّر تنفيذ الطلب.', response.status);

@@ -130,21 +130,11 @@ public sealed class CompatibilityTests
         await using var t = await TestDb.CreateAsync();
         await t.PostAsync(t.Request());
         var copy = t.SqlitePath + ".bak";
-
-        // لا نترك أي مقبض مفتوح على الملف قبل النسخ: مجمع الاتصالات يبقي الملف مقفولاً
-        // فيفشل BackupDatabase بـ "database is locked" بشكل متقطع.
-        SqliteConnection.ClearAllPools();
-
-        await using (var source = new SqliteConnection($"Data Source={t.SqlitePath};Pooling=False;Default Timeout=30"))
-        await using (var target = new SqliteConnection($"Data Source={copy};Pooling=False;Default Timeout=30"))
+        await using (var source = new SqliteConnection($"Data Source={t.SqlitePath}"))
+        await using (var target = new SqliteConnection($"Data Source={copy}"))
         {
             await source.OpenAsync();
             await target.OpenAsync();
-            await using (var busy = source.CreateCommand())
-            {
-                busy.CommandText = "PRAGMA busy_timeout = 30000";
-                await busy.ExecuteNonQueryAsync();
-            }
             source.BackupDatabase(target);
 
             await using var check = target.CreateCommand();
