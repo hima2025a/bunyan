@@ -168,6 +168,12 @@ export type Project = {
   documentCount: number;
 };
 
+export type BackupFile = { fileName: string; fullPath: string; sizeBytes: number; createdAtUtc: string };
+
+export type BackupVerification = {
+  ok: boolean; message: string; documents: number; journalEntries: number; sizeBytes: number; fullPath: string;
+};
+
 const STATUS_NAMES = ['مخطط', 'جاري', 'متوقف', 'مغلق'];
 
 export function statusName(status: number): string {
@@ -252,6 +258,13 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  backups: () => request<{ folder: string; files: BackupFile[] }>('/api/backup'),
+  createBackup: () => request<BackupFile>('/api/backup', { method: 'POST' }),
+  verifyBackup: (fileName: string) =>
+    request<BackupVerification>('/api/backup/verify', { method: 'POST', body: JSON.stringify({ fileName }) }),
+  restoreBackup: (fileName: string) =>
+    request<BackupVerification>('/api/backup/restore', { method: 'POST', body: JSON.stringify({ fileName }) }),
 
   closingPeriods: (year: number) => request<FiscalPeriod[]>(`/api/closing/periods?year=${year}`),
   closeMonth: (year: number, month: number) =>

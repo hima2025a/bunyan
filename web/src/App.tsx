@@ -7,10 +7,10 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary,
+  type Supplier, type UserSummary, type BackupFile,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -172,6 +172,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
+    { id: 'backup', label: 'النسخ الاحتياطي', permission: P.ManageMasterData },
   ];
 
   async function signOut() {
@@ -220,6 +221,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
+        {screen === 'backup' && <BackupScreen />}
       </main>
     </div>
   );
@@ -2010,6 +2012,80 @@ function ClosingScreen({ canClose }: { canClose: boolean }) {
           {opening.length === 0 && <tr><td colSpan={2} className="muted">لا أرصدة سابقة.</td></tr>}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+/// النسخ الاحتياطي: يعرض مجلد النسخ الفعلي على الجهاز، ويُنشئ نسخة، ويفحص، ويستعيد بنسخة أمان تلقائية.
+function BackupScreen() {
+  const [folder, setFolder] = useState('');
+  const [files, setFiles] = useState<BackupFile[]>([]);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const result = await api.backups();
+    setFolder(result.folder);
+    setFiles(result.files);
+  }, []);
+
+  useEffect(() => { void load().catch((e: ApiError) => setError(e.message)); }, [load]);
+
+  async function create() {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const file = await api.createBackup();
+      setMessage(`تم إنشاء نسخة: ${file.fileName} — ${file.fullPath}`);
+      await load();
+    } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+  }
+
+  async function verify(fileName: string) {
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await api.verifyBackup(fileName);
+      setMessage(result.message);
+    } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+  }
+
+  async function restore(fileName: string) {
+    if (!window.confirm(`استعادة من ${fileName}؟ سيتم استبدال بياناتك الحالية، وسيأخذ النظام نسخة أمان قبلها.`))
+      return;
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const result = await api.restoreBackup(fileName);
+      setMessage(result.message);
+      await load();
+    } catch (e) { setError((e as ApiError).message); } finally { setBusy(false); }
+  }
+
+  return (
+    <section>
+      <h2>النسخ الاحتياطي</h2>
+      <p className="muted">مكان النسخ على هذا الجهاز: <code data-testid="backup-folder">{folder}</code></p>
+      <button data-testid="backup-create" onClick={create} disabled={busy}>إنشاء نسخة الآن</button>
+      {message && <p data-testid="backup-message">{message}</p>}
+      {error && <p className="error" data-testid="backup-error">{error}</p>}
+      <table>
+        <thead>
+          <tr><th>الملف</th><th>الحجم</th><th>التاريخ</th><th /></tr>
+        </thead>
+        <tbody>
+          {files.map((file) => (
+            <tr key={file.fileName} data-testid={`backup-row-${file.fileName}`}>
+              <td>{file.fileName}</td>
+              <td>{Math.round(file.sizeBytes / 1024)} ك.ب</td>
+              <td>{file.createdAtUtc.slice(0, 16).replace('T', ' ')}</td>
+              <td>
+                <button onClick={() => verify(file.fileName)} disabled={busy}>فحص</button>
+                <button onClick={() => restore(file.fileName)} disabled={busy}>استعادة</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {files.length === 0 && <p className="muted" data-testid="backup-empty">لا توجد نسخ بعد.</p>}
     </section>
   );
 }

@@ -252,6 +252,12 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('nav-audit').click();
   await expect(page.getByTestId('audit-table')).toContainText('Project');
 
+  // 6.1) شاشة النسخ الاحتياطي: تُظهر مكان النسخ على الجهاز وتُنشئ نسخة فعلية
+  await page.getByTestId('nav-backup').click();
+  await expect(page.getByTestId('backup-folder')).toContainText('BUNYAN Backups');
+  await page.getByTestId('backup-create').click();
+  await expect(page.getByTestId('backup-message')).toContainText('تم إنشاء نسخة');
+
   // 7) الخروج يعيد شاشة الدخول
   await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('login-form')).toBeVisible();
