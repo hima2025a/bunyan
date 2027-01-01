@@ -32,7 +32,7 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   // 3) المشروعات: إنشاء مشروع
   await page.getByTestId('project-code').fill('PRJ-001');
   await page.getByTestId('project-name').fill('برج المعادي');
-  await page.getByTestId('project-value').fill('1200000000');
+  await page.getByTestId('project-value').fill('12000000');
   await page.getByTestId('project-create').click();
   await expect(page.getByTestId('project-PRJ-001')).toBeVisible();
   await expect(page.getByTestId('project-PRJ-001')).toContainText('مخطط');
@@ -46,7 +46,7 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-advance').fill('10');
   await page.getByTestId('line-description-0').fill('أعمال خرسانة');
   await page.getByTestId('line-quantity-0').fill('100');
-  await page.getByTestId('line-price-0').fill('100000');
+  await page.getByTestId('line-price-0').fill('1000');
   await page.getByTestId('certificate-create').click();
 
   const row = page.getByTestId('certificate-2027-1');
@@ -64,7 +64,7 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-payee').fill('مقاول النجارة');
   await page.getByTestId('line-description-0').fill('أعمال نجارة');
   await page.getByTestId('line-quantity-0').fill('200');
-  await page.getByTestId('line-price-0').fill('50000');
+  await page.getByTestId('line-price-0').fill('500');
   await page.getByTestId('certificate-create').click();
 
   const subcontractor = page.getByTestId('certificate-2027-2');
@@ -80,10 +80,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('nav-movements').click();
   await page.getByTestId('movement-type').selectOption('1');
   await page.getByTestId('movement-party').fill('مقاول النجارة');
-  await page.getByTestId('movement-amount').fill('10000000');
+  await page.getByTestId('movement-amount').fill('100000');
   await page.getByTestId('movement-create').click();
   await expect(page.getByTestId('movements-table')).toContainText('دفعة مقدمة لمقاول');
   await expect(page.getByTestId('balances-table')).toContainText('مقاول النجارة');
+
+  // 3.8) تقرير تكلفة المشروع: الإيراد المعتمد مقابل تكلفة المقاول
+  await page.getByTestId('nav-report').click();
+  const reportRow = page.getByTestId('report-PRJ-001');
+  await expect(reportRow).toBeVisible();
+  await expect(reportRow).toContainText('١٠٠٬٠٠٠');
 
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
-  type MovementBalance, type Permission, type Project, type RoleSummary, type UserSummary,
+  type MovementBalance, type Permission, type Project, type ProjectProfit, type RoleSummary, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -154,6 +154,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'projects', label: 'المشروعات', permission: P.ViewAccounting },
     { id: 'certificates', label: 'المستخلصات', permission: P.ViewAccounting },
     { id: 'movements', label: 'الدفعات والمحتجزات', permission: P.ViewAccounting },
+    { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
@@ -192,6 +193,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
           <CertificatesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />
         )}
         {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
+        {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
@@ -222,7 +224,7 @@ function ProjectsScreen({ canManage }: { canManage: boolean }) {
       await api.createProject({
         code: form.code, name: form.name, clientName: form.clientName,
         contractNumber: form.contractNumber, contractDate: null,
-        contractValue: Number(form.contractValue), startDate: form.startDate || null,
+        contractValue: toMinor(form.contractValue), startDate: form.startDate || null,
         plannedEndDate: null, notes: null,
       });
       setForm({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '' });
@@ -257,7 +259,7 @@ function ProjectsScreen({ canManage }: { canManage: boolean }) {
               <td>{project.name}</td>
               <td>{project.clientName}</td>
               <td>{project.contractNumber}</td>
-              <td>{project.contractValue.toLocaleString('ar-EG')}</td>
+              <td>{money(project.contractValue)}</td>
               <td>{statusName(project.status)}</td>
               <td>{project.documentCount}</td>
               <td className="actions">
@@ -546,7 +548,8 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
         retentionBasisPoints: Math.round(Number(form.retentionPercent) * 100),
         advanceBasisPoints: Math.round(Number(form.advancePercent) * 100),
         notes: null,
-        lines: lines.filter((line) => line.description.trim().length > 0),
+        lines: lines.filter((line) => line.description.trim().length > 0)
+          .map((line) => ({ ...line, unitPrice: toMinor(String(line.unitPrice)) })),
       });
       setLines([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
       await load();
@@ -583,10 +586,10 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
               <td>{certificate.projectCode}</td>
               <td>{certificate.year}/{certificate.number}</td>
               <td>{certificate.periodFrom} ← {certificate.periodTo}</td>
-              <td>{certificate.grossValue.toLocaleString('ar-EG')}</td>
-              <td>{certificate.retentionValue.toLocaleString('ar-EG')}</td>
-              <td>{certificate.advanceValue.toLocaleString('ar-EG')}</td>
-              <td>{certificate.netValue.toLocaleString('ar-EG')}</td>
+              <td>{money(certificate.grossValue)}</td>
+              <td>{money(certificate.retentionValue)}</td>
+              <td>{money(certificate.advanceValue)}</td>
+              <td>{money(certificate.netValue)}</td>
               <td>{certificateStatusName(certificate.status)}</td>
               <td className="actions">
                 {canManage && certificate.status === 0 && (
@@ -683,7 +686,7 @@ function MovementsScreen({ canPost }: { canPost: boolean }) {
         type: Number(form.type),
         partyName: form.partyName,
         movementDate: form.movementDate,
-        amount: Number(form.amount),
+        amount: toMinor(form.amount),
         notes: null,
       });
       setForm({ ...form, partyName: '', amount: '' });
@@ -708,7 +711,7 @@ function MovementsScreen({ canPost }: { canPost: boolean }) {
               <td>{MOVEMENT_NAMES[movement.type]}</td>
               <td>{movement.partyName}</td>
               <td>{movement.projectCode}</td>
-              <td>{movement.amount.toLocaleString('ar-EG')}</td>
+              <td>{money(movement.amount)}</td>
             </tr>
           ))}
           {movements.length === 0 && <tr><td colSpan={5} className="muted">لا حركات بعد.</td></tr>}
@@ -724,7 +727,7 @@ function MovementsScreen({ canPost }: { canPost: boolean }) {
               <td>{balance.projectCode}</td>
               <td>{balance.partyName}</td>
               <td>{MOVEMENT_NAMES[balance.type]}</td>
-              <td>{balance.total.toLocaleString('ar-EG')}</td>
+              <td>{money(balance.total)}</td>
               <td>{balance.count}</td>
             </tr>
           ))}
@@ -755,6 +758,54 @@ function MovementsScreen({ canPost }: { canPost: boolean }) {
           <button type="submit" data-testid="movement-create">تسجيل الحركة</button>
         </form>
       )}
+    </section>
+  );
+}
+
+function ProjectReportScreen() {
+  const [rows, setRows] = useState<ProjectProfit[]>([]);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    (async () => {
+      try {
+        setRows(await api.projectReport());
+      } catch (failure) {
+        setError(describe(failure));
+      }
+    })();
+  }, []);
+
+  return (
+    <section>
+      <h2>تكلفة المشروع مقابل المستخلص</h2>
+      <p className="muted">الإيراد المعتمد من مستخلصات العميل، والتكلفة المعتمدة من مستخلصات المقاولين والعمالة، والهامش بينهما.</p>
+      {error && <p className="error" data-testid="report-error">{error}</p>}
+
+      <table data-testid="report-table">
+        <thead>
+          <tr>
+            <th>المشروع</th><th>قيمة العقد</th><th>إيراد معتمد</th><th>مقاولون</th>
+            <th>عمالة</th><th>إجمالي التكلفة</th><th>الهامش</th><th>محتجز لدى العميل</th><th>مقدمات</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.projectId} data-testid={`report-${row.projectCode}`}>
+              <td>{row.projectCode} — {row.projectName}</td>
+              <td>{money(row.contractValue)}</td>
+              <td>{money(row.certifiedRevenue)}</td>
+              <td>{money(row.subcontractorCost)}</td>
+              <td>{money(row.labourCost)}</td>
+              <td>{money(row.totalCost)}</td>
+              <td>{money(row.grossMargin)}</td>
+              <td>{money(row.retentionHeldByClient)}</td>
+              <td>{money(row.advancesReceivedFromClient)}</td>
+            </tr>
+          ))}
+          {rows.length === 0 && <tr><td colSpan={9} className="muted">لا مشروعات بعد.</td></tr>}
+        </tbody>
+      </table>
     </section>
   );
 }

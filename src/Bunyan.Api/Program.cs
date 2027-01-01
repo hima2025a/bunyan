@@ -27,6 +27,7 @@ builder.Services.AddScoped<IAuditLog, AuditLogService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ICertificateService, CertificateService>();
 builder.Services.AddScoped<IFinanceMovementService, FinanceMovementService>();
+builder.Services.AddScoped<IProjectReportService, ProjectReportService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -213,6 +214,10 @@ app.MapGet("/api/movements/balances", (Guid? projectId, IFinanceMovementService 
 
 app.MapPost("/api/movements", (CreateMovementRequest request, Guid? operationId, IFinanceMovementService movements, CancellationToken ct) =>
     Guard(async () => Results.Ok(await movements.CreateAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- تقرير المشروع مقابل المستخلص ----------
+app.MapGet("/api/reports/projects", (Guid? projectId, IProjectReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.ProjectProfitAsync(projectId, ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

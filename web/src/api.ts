@@ -1,5 +1,9 @@
 export type Permission = number;
 
+/** المبالغ تُخزَّن بالوحدة الصغرى (قرش/فلس) وتُعرض بالوحدة الكبرى. */
+export const money = (minor: number): string => (minor / 100).toLocaleString('ar-EG', { maximumFractionDigits: 2 });
+export const toMinor = (value: string): number => Math.round(Number(value) * 100);
+
 export const P = {
   ViewAccounting: 1,
   PostDocuments: 2,
@@ -70,6 +74,13 @@ export type FinanceMovement = {
 export type MovementBalance = {
   projectId: string; projectCode: string; partyName: string; type: MovementType;
   total: number; count: number;
+};
+
+export type ProjectProfit = {
+  projectId: string; projectCode: string; projectName: string; status: number;
+  contractValue: number; certifiedRevenue: number; subcontractorCost: number; labourCost: number;
+  totalCost: number; grossMargin: number; certifiedCount: number;
+  retentionHeldByClient: number; advancesReceivedFromClient: number; advancesPaidToPayees: number;
 };
 
 export type Project = {
@@ -162,6 +173,8 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  projectReport: () => request<ProjectProfit[]>('/api/reports/projects'),
 
   projects: () => request<Project[]>('/api/projects'),
   createProject: (body: unknown) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
