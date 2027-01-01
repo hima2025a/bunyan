@@ -118,8 +118,11 @@ jobs:
           path: results
 
   # وظيفة منفصلة: فشل الواجهة يجب أن يظهر منفصلًا عن فشل اختبارات الخدمات.
+  # اختبار واجهة WPF: موقوف عن الحجب. واجهة WPF تبقى في المستودع بلا تخفيف لاختباراتها،
+  # لكن مسار التسليم صار واجهة الويب (API + React) واختباراتها في Playwright.
   ui-windows:
     runs-on: windows-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 

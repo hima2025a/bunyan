@@ -1,18 +1,30 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 using FlaUI.Core;
 using FlaUI.Core.AutomationElements;
-using Application = FlaUI.Core.Application;
 using FlaUI.UIA3;
 
 namespace Bunyan.UiTests;
 
+/// <summary>نافذة عليا بمقبض Win32 الخاص بها: المقبض هو المرجع، لا شجرة UIAutomation.</summary>
+public sealed class UiWindow(IntPtr handle, string title, Window element)
+{
+    public IntPtr Handle { get; } = handle;
+    public string Title { get; } = title;
+    public Window Element { get; } = element;
+
+    public override string ToString() => $"«{Title}» (مقبض {Handle.ToInt64()})";
+}
+
 /// <summary>
 /// يشغّل تطبيق BUNYAN على قاعدة SQLite مؤقتة فارغة، ويقود واجهته عبر UIAutomation.
-/// كل خطوة تنتظر ظهور العنصر بحد زمني واضح، وفشل الانتظار يعني أن الخطوة لم تحدث فعلًا.
+/// النوافذ تُبحث بمقبض Win32 (EnumWindows) لأن UIAutomation تسرد النافذة المملوكة داخل شجرة مالكها،
+/// فتظهر نافذة الإدارة كأنها نافذة المالك. EnumWindows يرى كل نافذة عليا حقيقية.
 /// </summary>
 public sealed class UiDriver : IDisposable
 {
-    private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+    private const uint WmClose = 0x0010;
 
     private readonly FlaUI.Core.Application _application;
     private readonly UIA3Automation _automation = new();
@@ -37,6 +49,80 @@ public sealed class UiDriver : IDisposable
         _application = FlaUI.Core.Application.Launch(startInfo);
     }
 
+    // ---------- Win32: سرد النوافذ العليا الحقيقية ----------
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextW(IntPtr hWnd, StringBuilder text, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+
+    private static string TitleOf(IntPtr handle)
+    {
+        var buffer = new StringBuilder(512);
+        return GetWindowTextW(handle, buffer, buffer.Capacity) > 0 ? buffer.ToString() : "";
+    }
+
+    /// <summary>كل نوافذ العملية العليا: النوافذ المملوكة نوافذ عليا حقيقية ويراها EnumWindows.</summary>
+    public List<(IntPtr Handle, string Title)> ListWindows()
+    {
+        var result = new List<(IntPtr, string)>();
+        var processId = (uint)_application.ProcessId;
+
+        EnumWindows((handle, _) =>
+        {
+            GetWindowThreadProcessId(handle, out var owner);
+            if (owner != processId || !IsWindowVisible(handle))
+                return true;
+
+            result.Add((handle, TitleOf(handle)));
+            return true;
+        }, IntPtr.Zero);
+
+        return result;
+    }
+
+    /// <summary>
+    /// بحث جديد في كل نداء عن نافذة بعنوانها، بمقبضها هي. لا يُعاد استخدام عنصر قديم،
+    /// ولا يُعتمد على شجرة UIAutomation في تحديد النافذة.
+    /// </summary>
+    public UiWindow FindWindow(string titleContains, string? notContains = null, int seconds = 30)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            foreach (var (handle, title) in ListWindows())
+            {
+                if (!title.Contains(titleContains, StringComparison.Ordinal))
+                    continue;
+                if (notContains is not null && title.Contains(notContains, StringComparison.Ordinal))
+                    continue;
+
+                var element = _automation.FromHandle(handle).AsWindow();
+                return new UiWindow(handle, title, element);
+            }
+
+            Thread.Sleep(300);
+        }
+
+        throw new TimeoutException(
+            $"لم توجد نافذة تحمل «{titleContains}» خلال {seconds} ثانية." + Environment.NewLine + DescribeWindows());
+    }
+
     /// <summary>نافذة تطابق عنوانها أو تحتوي عنصرًا بمعرّف معيّن، أيهما ظهر أولًا.</summary>
     public Window WaitForWindowOrElement(string titleContains, string automationId, int seconds = 30)
     {
@@ -45,9 +131,10 @@ public sealed class UiDriver : IDisposable
         {
             try
             {
-                foreach (var window in _application.GetAllTopLevelWindows(_automation))
+                foreach (var (handle, title) in ListWindows())
                 {
-                    if (window.Name?.Contains(titleContains, StringComparison.Ordinal) == true)
+                    var window = _automation.FromHandle(handle).AsWindow();
+                    if (title.Contains(titleContains, StringComparison.Ordinal))
                         return window;
                     if (window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null)
                         return window;
@@ -63,16 +150,21 @@ public sealed class UiDriver : IDisposable
 
         throw new TimeoutException(
             $"لم تظهر نافذة «{titleContains}» ولا العنصر «{automationId}» خلال {seconds} ثانية." +
-            Environment.NewLine + CollectDiagnostics());
+            Environment.NewLine + DescribeWindows());
     }
+
+    public Window WaitForWindow(string titleContains, int seconds = 30) =>
+        FindWindow(titleContains, seconds: seconds).Element;
 
     /// <summary>ملفات تشخيصية تُرفع مع نتائج CI: صورة الشاشة وسجل التطبيق.</summary>
     public string CollectDiagnostics()
     {
-        var text = new System.Text.StringBuilder();
+        var text = new StringBuilder();
         try
         {
             text.AppendLine($"التطبيق ما زال يعمل: {!_application.HasExited}");
+            text.AppendLine(DescribeWindows());
+
             var log = Path.Combine(AppContext.BaseDirectory, "bunyan-ui.log");
             if (File.Exists(log))
             {
@@ -98,68 +190,32 @@ public sealed class UiDriver : IDisposable
         return text.ToString();
     }
 
-    /// <summary>
-    /// بحث جديد في كل مرة عن نافذة بعنوانها: لا يُعاد استخدام عنصر قديم لأن مقابض النوافذ
-    /// تتغير بعد فتح نافذة جديدة، والعنصر القديم قد يُشير إلى نافذة أخرى.
-    /// </summary>
-    public Window FindWindowByTitle(string titleContains, string? notContains = null, int seconds = 30)
+    public string DescribeWindows()
     {
-        var deadline = DateTime.UtcNow.AddSeconds(seconds);
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                foreach (var window in _application.GetAllTopLevelWindows(_automation))
-                {
-                    var name = SafeName(window);
-                    if (!name.Contains(titleContains, StringComparison.Ordinal))
-                        continue;
-                    if (notContains is not null && name.Contains(notContains, StringComparison.Ordinal))
-                        continue;
-                    return window;
-                }
-            }
-            catch (Exception)
-            {
-                // إعادة المحاولة حتى انتهاء المدة.
-            }
-
-            Thread.Sleep(300);
-        }
-
-        throw new TimeoutException(
-            $"لم توجد نافذة تحمل «{titleContains}» خلال {seconds} ثانية." + Environment.NewLine + DescribeWindows(null));
+        var text = new StringBuilder();
+        text.AppendLine("النوافذ العليا للعملية:");
+        foreach (var (handle, title) in ListWindows())
+            text.AppendLine($"      مقبض {handle.ToInt64()} | «{title}»");
+        return text.ToString();
     }
 
-    public Window WaitForWindow(string titleContains, int seconds = 30)
+    public void LogWindows(string label)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(seconds);
-        Exception? last = null;
+        Console.WriteLine($"[ui] النوافذ العليا {label}:");
+        foreach (var (handle, title) in ListWindows())
+            Console.WriteLine($"      مقبض {handle.ToInt64()} | «{title}»");
+    }
 
-        while (DateTime.UtcNow < deadline)
-        {
-            try
-            {
-                var window = _application.GetAllTopLevelWindows(_automation)
-                    .FirstOrDefault(w => w.Name?.Contains(titleContains, StringComparison.Ordinal) == true);
-                if (window is not null)
-                    return window;
-            }
-            catch (Exception exception)
-            {
-                last = exception;
-            }
-
-            Thread.Sleep(300);
-        }
-
-        throw new TimeoutException($"لم تظهر نافذة تحمل «{titleContains}» خلال {seconds} ثانية." +
-                                   (last is null ? "" : $" آخر خطأ: {last.Message}"));
+    /// <summary>يفشل برسالة تسمّي النافذتين لو كان لهما المقبض نفسه.</summary>
+    public static void AssertDifferentWindow(UiWindow first, UiWindow second, string firstName, string secondName)
+    {
+        if (first.Handle == second.Handle)
+            throw new InvalidOperationException(
+                $"{firstName} و{secondName} لهما نفس المقبض {first.Handle.ToInt64()}: الطلب يستهدف نافذة واحدة.");
     }
 
     public AutomationElement WaitForElement(Window window, string automationId, int seconds = 30)
     {
-        // قراءة الاسم مرة واحدة قبل الانتظار: النافذة قد تُغلق أثناءه، وقراءة اسم عنصر ميت تُفشل الاختبار برسالة غامضة.
         var title = SafeName(window);
 
         var element = TryFind(window, automationId);
@@ -177,7 +233,7 @@ public sealed class UiDriver : IDisposable
 
         throw new TimeoutException(
             $"العنصر «{automationId}» لم يظهر في النافذة «{title}» خلال {seconds} ثانية." +
-            Environment.NewLine + "النوافذ المفتوحة الآن: " + DescribeWindows(window));
+            Environment.NewLine + DescribeWindows());
     }
 
     private static AutomationElement? TryFind(Window window, string automationId)
@@ -193,56 +249,6 @@ public sealed class UiDriver : IDisposable
         }
     }
 
-    /// <summary>مقبض النافذة الأصلي (HWND)، أو 0 إن لم يكن متاحًا.</summary>
-    public static long HandleOf(Window window)
-    {
-        try
-        {
-            return window.Properties.NativeWindowHandle.ValueOrDefault.ToInt64();
-        }
-        catch (Exception)
-        {
-            return 0;
-        }
-    }
-
-    private static string SafeAutomationId(Window window)
-    {
-        try
-        {
-            return window.Properties.AutomationId.ValueOrDefault ?? "";
-        }
-        catch (Exception)
-        {
-            return "(غير متاح)";
-        }
-    }
-
-    /// <summary>يسرد كل النوافذ العليا بمقبضها وعنوانها ومعرّفها: يثبت أي نافذة تُغلق.</summary>
-    public void LogWindows(string label)
-    {
-        Console.WriteLine($"[ui] النوافذ المفتوحة {label}:");
-        try
-        {
-            foreach (var window in _application.GetAllTopLevelWindows(_automation))
-                Console.WriteLine($"      مقبض {HandleOf(window)} | «{SafeName(window)}» | AutomationId «{SafeAutomationId(window)}»");
-        }
-        catch (Exception exception)
-        {
-            Console.WriteLine($"      تعذّر سرد النوافذ: {exception.Message}");
-        }
-    }
-
-    /// <summary>يفشل برسالة تسمّي النافذتين لو كانا في الحقيقة نافذة واحدة.</summary>
-    public static void AssertDifferentWindow(Window first, Window second, string firstName, string secondName)
-    {
-        var a = HandleOf(first);
-        var b = HandleOf(second);
-        if (a != 0 && a == b)
-            throw new InvalidOperationException(
-                $"{firstName} و{secondName} لهما نفس المقبض {a}: الطلب يستهدف نافذة واحدة.");
-    }
-
     private static string SafeName(Window window)
     {
         try
@@ -255,28 +261,7 @@ public sealed class UiDriver : IDisposable
         }
     }
 
-    /// <summary>عناوين النوافذ الحالية: تُظهر هل النافذة المستهدفة أُغلقت أم أن غيرها أُغلق معها.</summary>
-    private string DescribeWindows(Window? current)
-    {
-        var text = new System.Text.StringBuilder();
-        try
-        {
-            foreach (var window in _application.GetAllTopLevelWindows(_automation))
-                text.Append('«').Append(SafeName(window)).Append("» ");
-        }
-        catch (Exception exception)
-        {
-            text.Append("تعذّر سرد النوافذ: ").Append(exception.Message);
-        }
-
-        text.Append(Environment.NewLine).Append("التطبيق ما زال يعمل: ").Append(!_application.HasExited);
-        if (current is not null)
-            text.Append(Environment.NewLine).Append("حالة النافذة المستهدفة: ").Append(SafeName(current));
-        return text.ToString();
-    }
-
-    public bool ElementExists(Window window, string automationId) =>
-        window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null;
+    public bool ElementExists(Window window, string automationId) => TryFind(window, automationId) is not null;
 
     public void Type(Window window, string automationId, string text) =>
         WaitForElement(window, automationId).AsTextBox().Text = text;
@@ -285,48 +270,27 @@ public sealed class UiDriver : IDisposable
         WaitForElement(window, automationId).AsButton().Invoke();
 
     /// <summary>
-    /// يغلق نافذة بعينها بـWindowPattern (WM_CLOSE إلى مقبضها هي)، لا بضغط زر الإغلاق في شريط العنوان:
-    /// ضغط الزر عبر UIA قد يُوجَّه إلى نافذة المالك فيُغلق التطبيق كله بدل الشاشة.
-    /// ويتحقق بعدها أن التطبيق ما زال يعمل وأن بقية النوافذ لم تُغلق معها.
+    /// يغلق نافذة بعينها بإرسال WM_CLOSE إلى مقبضها هي، ويتحقق أنها أُغلقت وأن التطبيق ما زال يعمل.
+    /// لا يمر الإغلاق عبر شجرة UIAutomation ولا عبر زر شريط العنوان.
     /// </summary>
-    public void Close(Window window)
+    public void Close(UiWindow window)
     {
-        var title = SafeName(window);
-        Console.WriteLine($"[ui] على وشك إغلاق: العنوان «{title}» | AutomationId «{SafeAutomationId(window)}» | المقبض {HandleOf(window)}");
-
-        if (window.Patterns.Window.TryGetPattern(out var pattern))
-        {
-            pattern.Close();
-        }
-        else if (window.TitleBar?.CloseButton is { } button)
-        {
-            button.Invoke();
-        }
-        else
-        {
-            throw new InvalidOperationException($"النافذة «{title}» لا تدعم الإغلاق عبر UIA.");
-        }
+        Console.WriteLine($"[ui] على وشك إغلاق: {window}");
+        PostMessageW(window.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
 
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (SafeName(window) is "(نافذة مغلقة)" or "")
-                break;
+        while (DateTime.UtcNow < deadline && IsWindow(window.Handle))
             Thread.Sleep(100);
-        }
 
         if (_application.HasExited)
             throw new InvalidOperationException(
-                $"إغلاق النافذة «{title}» أنهى التطبيق كله." + Environment.NewLine + CollectDiagnostics());
+                $"إغلاق النافذة {window} أنهى التطبيق كله." + Environment.NewLine + CollectDiagnostics());
 
-        // النافذة ما زالت مفتوحة: الطلب لم يصل إليها. نسجّل ذلك بوضوح بدل إخفائه.
-        if (SafeName(window) is not ("(نافذة مغلقة)" or ""))
-        {
-            Console.WriteLine($"[ui] تنبيه: النافذة «{title}» ما زالت مفتوحة بعد طلب الإغلاق (المقبض {HandleOf(window)}).");
-            LogWindows("بعد طلب الإغلاق");
-        }
+        if (IsWindow(window.Handle))
+            throw new InvalidOperationException(
+                $"النافذة {window} ما زالت مفتوحة بعد طلب الإغلاق." + Environment.NewLine + CollectDiagnostics());
 
-        Console.WriteLine($"[ui] أُغلقت النافذة «{title}»");
+        Console.WriteLine($"[ui] أُغلقت النافذة {window}");
     }
 
     public void Dispose()

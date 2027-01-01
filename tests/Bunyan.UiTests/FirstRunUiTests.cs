@@ -61,24 +61,26 @@ public sealed class FirstRunUiTests
             ui.LogWindows("قبل إغلاق شاشة المستخدمين");
 
             // بحث جديد عن النافذتين بمقبض كل واحدة، لا إعادة استخدام عنصر قديم.
-            var usersWindow = ui.FindWindowByTitle("المستخدمون");
-            var mainWindow = ui.FindWindowByTitle("بُنيان", notContains: "المستخدمون");
+            var usersWindow = ui.FindWindow("المستخدمون");
+            var mainWindow = ui.FindWindow("بُنيان", notContains: "المستخدمون");
             UiDriver.AssertDifferentWindow(usersWindow, mainWindow, "شاشة المستخدمين", "الشاشة الرئيسية");
             ui.Close(usersWindow);
 
-            main = ui.FindWindowByTitle("بُنيان", notContains: "المستخدمون");
+            main = ui.FindWindow("بُنيان", notContains: "المستخدمون").Element;
             Assert.True(ui.ElementExists(main, "Main.Roles"), "الشاشة الرئيسية أُغلقت بعد إغلاق شاشة المستخدمين.");
 
             // 5) شاشتا الأدوار وسجل التدقيق تُفتحان للمدير
             ui.Click(main, "Main.Roles");
             var roles = ui.WaitForWindowOrElement("الأدوار والصلاحيات", "Roles.Grid");
             Assert.True(ui.ElementExists(roles, "Roles.Grid"), "جدول الأدوار فارغ أو غير موجود.");
-            ui.Close(roles);
+            ui.Close(ui.FindWindow("الأدوار والصلاحيات"));
+            main = ui.FindWindow("بُنيان", notContains: "الأدوار والصلاحيات").Element;
 
             ui.Click(main, "Main.Audit");
             var audit = ui.WaitForWindowOrElement("سجل التدقيق", "Audit.Grid");
             Assert.True(ui.ElementExists(audit, "Audit.Grid"), "جدول سجل التدقيق غير موجود.");
-            ui.Close(audit);
+            ui.Close(ui.FindWindow("سجل التدقيق"));
+            main = ui.FindWindow("بُنيان", notContains: "سجل التدقيق").Element;
 
             // 6) تسجيل الخروج يعيد شاشة الدخول
             ui.Click(main, "Main.SignOut");
