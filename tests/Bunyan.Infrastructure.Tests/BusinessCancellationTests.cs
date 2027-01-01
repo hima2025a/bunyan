@@ -120,3 +120,54 @@ public sealed class BusinessCancellationTests
         Assert.Empty(await check.JournalEntries.ToListAsync());   // المسودة لم تُرحّل أصلًا
     }
 }
+
+/// <summary>إلغاء مستند مخصَّص عليه من دفعات: يُرفض برسالة تسمّي التخصيص، ولا يبقى مبلغ معلّق على مستند ملغى.</summary>
+public sealed class CancellationWithAllocationsTests
+{
+    private static BusinessCancellationService Service(TestDb t, BunyanDbContext db)
+    {
+        var authorizer = t.Authorizer;
+        var audit = t.Audit(db);
+        return new BusinessCancellationService(db, t.Session, authorizer, audit,
+            new CancellationService(db, authorizer, t.Session, audit));
+    }
+
+    [Fact]
+    public async Task Cancelling_a_certificate_with_allocations_is_refused_and_names_them()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var project = await TestDb.Projects(db, t.Session).CreateAsync(new CreateProjectRequest(
+            "PRJ-ALC", "مشروع التخصيص والإلغاء", "عميل", "C-9", new DateOnly(2027, 1, 1), 5_000_000_00L,
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), null));
+
+        var certificates = new CertificateService(db, t.Authorizer, t.Session, t.Audit(db),
+            new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+        var certificate = await certificates.CreateAsync(new CreateCertificateRequest(
+            project.Id, CertificateKind.Subcontractor, "مقاول التخصيص",
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 0, 0, null,
+            [new CertificateLineInput("أعمال", "م3", 1, 500_00L)]));
+        await certificates.ApproveAsync(certificate.Id);
+        await certificates.PostAsync(certificate.Id, Guid.CreateVersion7());
+
+        var payments = new PaymentService(db, t.Authorizer, t.Session, t.Audit(db),
+            new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+        await payments.CreateAsync(new CreatePaymentRequest(
+            "مقاول التخصيص", project.Id, new DateOnly(2027, 2, 1), 200_00L, PaymentMethod.Cash, null, null,
+            [new PaymentAllocationInput(certificate.Id, PaymentDocumentKind.Certificate, 200_00L)]),
+            Guid.CreateVersion7());
+
+        var failure = await Assert.ThrowsAsync<BunyanException>(() => Service(t, db).CancelCertificateAsync(
+            certificate.Id, new CancelBusinessDocumentRequest(new DateOnly(2027, 2, 10), "إلغاء")));
+
+        Assert.Equal(BunyanError.InvalidRequest, failure.Error);
+        Assert.Contains("تخصيص", failure.Message);
+
+        await using var check = t.NewContext();
+        var stored = await check.Certificates.SingleAsync(c => c.Id == certificate.Id);
+        Assert.Equal(CertificateStatus.Posted, stored.Status);      // لم يُلغَ
+        var document = await check.Documents.SingleAsync(d => d.Id == stored.DocumentId);
+        Assert.Equal(DocumentStatus.Posted, document.Status);       // ولا قيد عكسي
+    }
+}

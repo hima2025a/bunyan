@@ -29,6 +29,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<Party> Parties => Set<Party>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
+    public DbSet<Attachment> Attachments => Set<Attachment>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StoreItem> StoreItems => Set<StoreItem>();
@@ -244,6 +245,17 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.Name).HasMaxLength(128).IsRequired();
             e.Property(x => x.Phone).HasMaxLength(32);
             e.Property(x => x.TaxNumber).HasMaxLength(64);
+        });
+
+        model.Entity<Attachment>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.EntityType, x.EntityId });
+            e.Property(x => x.EntityType).HasMaxLength(32).IsRequired();
+            e.Property(x => x.FileName).HasMaxLength(256).IsRequired();
+            e.Property(x => x.ContentType).HasMaxLength(128).IsRequired();
+            e.Property(x => x.StorageKey).HasMaxLength(256).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(512);
         });
 
         model.Entity<PaymentAllocation>(e =>

@@ -53,6 +53,10 @@ public enum AuditAction
     PartyOpeningPosted = 47,
     CertificateCancelled = 48,
     PurchaseCancelled = 49,
+    AttachmentUploaded = 50,
+    AttachmentDeleted = 51,
+    PaymentAllocationUpdated = 52,
+    PaymentAllocationReleased = 53,
 }
 
 /// <summary>

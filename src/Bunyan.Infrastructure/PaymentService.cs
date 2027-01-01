@@ -135,6 +135,106 @@ public sealed class PaymentService(
         return result;
     }
 
+    public async Task<IReadOnlyList<PaymentAllocationView>> AllocationsAsync(Guid paymentId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var allocations = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && a.PaymentId == paymentId)
+            .ToListAsync(ct);
+
+        var result = new List<PaymentAllocationView>();
+        foreach (var allocation in allocations)
+            result.Add(await ViewAsync(allocation, ct));
+        return result;
+    }
+
+    public async Task<PaymentAllocationView> UpdateAllocationAsync(Guid allocationId, long amount, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.PostDocuments);
+
+        var allocation = await db.PaymentAllocations
+            .SingleOrDefaultAsync(a => a.CompanyId == CompanyId && a.Id == allocationId, ct)
+            ?? throw new BunyanException(BunyanError.NotFound, "التخصيص غير موجود.");
+        if (amount <= 0)
+            throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص يجب أن تكون أكبر من صفر.");
+
+        var document = (await OpenDocumentsForAsync(allocation.Kind, allocation.DocumentRefId, ct))
+            ?? throw new BunyanException(BunyanError.NotFound, "المستند المخصَّص غير موجود أو غير مرحّل.");
+
+        // المتبقي الحالي لا يشمل هذا التخصيص، فيُضاف إلى المسموح.
+        if (amount > document.Remaining + allocation.Amount)
+            throw new BunyanException(BunyanError.InvalidRequest,
+                $"المبلغ أكبر من المتبقي على المستند ({document.Remaining + allocation.Amount}).");
+
+        var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == allocation.PaymentId, ct);
+        if (amount > payment.Amount)
+            throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص أكبر من قيمة الدفعة.");
+
+        allocation.Amount = amount;
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(AuditAction.PaymentAllocationUpdated, "Payment", allocation.PaymentId,
+            $"تعديل تخصيص إلى {amount}"), ct);
+
+        return await ViewAsync(allocation, ct);
+    }
+
+    public async Task ReleaseAllocationAsync(Guid allocationId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.PostDocuments);
+
+        var allocation = await db.PaymentAllocations
+            .SingleOrDefaultAsync(a => a.CompanyId == CompanyId && a.Id == allocationId, ct)
+            ?? throw new BunyanException(BunyanError.NotFound, "التخصيص غير موجود.");
+
+        var paymentId = allocation.PaymentId;
+        var amount = allocation.Amount;
+        db.PaymentAllocations.Remove(allocation);
+        await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.PaymentAllocationReleased, "Payment", paymentId,
+            $"فك تخصيص بمبلغ {amount}"), ct);
+    }
+
+    private async Task<PaymentAllocationView> ViewAsync(PaymentAllocation allocation, CancellationToken ct)
+    {
+        var document = await OpenDocumentsForAsync(allocation.Kind, allocation.DocumentRefId, ct);
+        var allocated = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && a.DocumentRefId == allocation.DocumentRefId)
+            .SumAsync(a => a.Amount, ct);
+
+        return new PaymentAllocationView(allocation.Id, allocation.PaymentId, allocation.DocumentRefId,
+            allocation.Kind, document?.Reference ?? "مستند", allocation.Amount,
+            document?.Total ?? 0, allocated);
+    }
+
+    /// <summary>المستند حتى لو كان مغلقًا بالكامل: يُستخدم للتحقق وللعرض.</summary>
+    private async Task<OpenDocumentView?> OpenDocumentsForAsync(
+        PaymentDocumentKind kind, Guid documentId, CancellationToken ct)
+    {
+        var allocated = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && a.DocumentRefId == documentId)
+            .SumAsync(a => a.Amount, ct);
+
+        if (kind == PaymentDocumentKind.Certificate)
+        {
+            var certificate = await db.Certificates.AsNoTracking()
+                .Where(c => c.CompanyId == CompanyId && c.Id == documentId && c.Status == CertificateStatus.Posted)
+                .Select(c => new { c.Year, c.Number, c.PeriodTo, Total = c.NetValue + c.TaxValue })
+                .SingleOrDefaultAsync(ct);
+            return certificate is null ? null : new OpenDocumentView(documentId, kind,
+                $"مستخلص {certificate.Year}/{certificate.Number}", certificate.PeriodTo,
+                certificate.Total, allocated, certificate.Total - allocated);
+        }
+
+        var invoice = await db.PurchaseInvoices.AsNoTracking()
+            .Where(i => i.CompanyId == CompanyId && i.Id == documentId && i.Status == PurchaseStatus.Posted)
+            .Select(i => new { i.InvoiceDate, Total = i.Total + i.TaxValue })
+            .SingleOrDefaultAsync(ct);
+        return invoice is null ? null : new OpenDocumentView(documentId, kind,
+            "فاتورة مشتريات", invoice.InvoiceDate, invoice.Total, allocated, invoice.Total - allocated);
+    }
+
     public async Task<IReadOnlyList<PartyStatementLine>> StatementAsync(string partyName, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ViewAccounting);

@@ -44,6 +44,7 @@ builder.Services.AddScoped<IPartyService, PartyService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IPartyOpeningService, PartyOpeningService>();
 builder.Services.AddScoped<IBusinessCancellationService, BusinessCancellationService>();
+builder.Services.AddScoped<IAttachmentService, AttachmentService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -378,6 +379,20 @@ app.MapGet("/api/payments", (string? partyName, IPaymentService payments, Cancel
 app.MapGet("/api/payments/balances", (IPaymentService payments, CancellationToken ct) =>
     Guard(async () => Results.Ok(await payments.BalancesAsync(ct))));
 
+app.MapGet("/api/payments/{id:guid}/allocations", (Guid id, IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.AllocationsAsync(id, ct))));
+
+app.MapPut("/api/payments/allocations/{id:guid}", (Guid id, PaymentAllocationAmountRequest request,
+    IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.UpdateAllocationAsync(id, request.Amount, ct))));
+
+app.MapDelete("/api/payments/allocations/{id:guid}", (Guid id, IPaymentService payments, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await payments.ReleaseAllocationAsync(id, ct);
+        return Results.Ok(new { released = true });
+    }));
+
 app.MapGet("/api/payments/open-documents", (string partyName, IPaymentService payments, CancellationToken ct) =>
     Guard(async () => Results.Ok(await payments.OpenDocumentsAsync(partyName, ct))));
 
@@ -492,6 +507,61 @@ app.MapGet("/api/closing/opening-balances", (int year, IClosingService closing, 
     Guard(async () => Results.Ok(await closing.OpeningBalancesAsync(year, ct))));
 
 // ---------- صفحات الطباعة (HTML عربي RTL، تُطبع أو تُحفظ PDF من المتصفح) ----------
+// ---------- المرفقات ----------
+app.MapGet("/api/attachments", (string entityType, Guid entityId, IAttachmentService attachments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(new
+    {
+        folder = attachments.Folder,
+        files = await attachments.ListAsync(entityType, entityId, ct),
+    })));
+
+app.MapPost("/api/attachments", async (HttpRequest request, IAttachmentService attachments, CancellationToken ct) =>
+{
+    try
+    {
+        if (!request.HasFormContentType)
+            return Results.Json(new { error = "InvalidRequest", message = "الطلب ليس نموذج ملف." }, statusCode: 400);
+
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files.GetFile("file");
+        if (file is null)
+            return Results.Json(new { error = "InvalidRequest", message = "لم يُرفق ملف." }, statusCode: 400);
+
+        var entityType = form["entityType"].ToString();
+        if (!Guid.TryParse(form["entityId"].ToString(), out var entityId))
+            return Results.Json(new { error = "InvalidRequest", message = "معرّف المستند غير صالح." }, statusCode: 400);
+
+        await using var stream = file.OpenReadStream();
+        var uploaded = await attachments.UploadAsync(entityType, entityId, file.FileName,
+            file.ContentType, stream, form["notes"].ToString(), ct);
+        return Results.Ok(uploaded);
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+});
+
+app.MapGet("/api/attachments/{id:guid}/file", async (Guid id, IAttachmentService attachments, CancellationToken ct) =>
+{
+    try
+    {
+        var content = await attachments.ReadAsync(id, ct);
+        return Results.File(content.Bytes, content.ContentType, content.FileName);
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+});
+
+app.MapDelete("/api/attachments/{id:guid}", (Guid id, IAttachmentService attachments, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await attachments.DeleteAsync(id, ct);
+        return Results.Ok(new { deleted = true });
+    }));
+
 // ---------- إلغاء المستندات التجارية ----------
 app.MapPost("/api/certificates/{id:guid}/cancel", (Guid id, CancelBusinessDocumentRequest request,
     IBusinessCancellationService cancellations, CancellationToken ct) =>
@@ -739,3 +809,5 @@ static async Task<IResult> Guard(Func<Task<IResult>> action)
 record BackupRequest(string FileName);
 
 record PartyActiveRequest(bool Active);
+
+record PaymentAllocationAmountRequest(long Amount);

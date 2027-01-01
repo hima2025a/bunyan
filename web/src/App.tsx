@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -1243,6 +1243,7 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
   });
   const [openDocuments, setOpenDocuments] = useState<OpenDocument[]>([]);
   const [allocationAmounts, setAllocationAmounts] = useState<Record<string, string>>({});
+  const [allocationPanel, setAllocationPanel] = useState<{ partyName: string; rows: PaymentAllocationView[] } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -1260,6 +1261,46 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function showAllocations(payment: Payment) {
+    setError('');
+    try {
+      const rows = await api.allocations(payment.id);
+      setAllocationPanel({ partyName: payment.partyName, rows });
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function refreshAllocations(partyName: string) {
+    if (allocationPanel) {
+      const rows = allocationPanel.rows.length > 0
+        ? await api.allocations(allocationPanel.rows[0].paymentId)
+        : [];
+      setAllocationPanel({ partyName, rows });
+    }
+    if (openDocuments.length > 0) setOpenDocuments(await api.openDocuments(partyName));
+  }
+
+  async function saveAllocation(row: PaymentAllocationView, amount: string) {
+    setError('');
+    try {
+      await api.updateAllocation(row.id, toMinor(amount));
+      await refreshAllocations(allocationPanel?.partyName ?? '');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function releaseAllocation(row: PaymentAllocationView) {
+    setError('');
+    try {
+      await api.releaseAllocation(row.id);
+      await refreshAllocations(allocationPanel?.partyName ?? '');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
 
   async function showOpenDocuments() {
     setError('');
@@ -1372,12 +1413,51 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
               <td>{money(payment.amount)}</td>
               <td>{payment.method === 0 ? 'نقدية' : 'بنك'}</td>
               <td>{payment.reference ?? '—'}</td>
-              <td><button onClick={() => window.open(`/print/payment/${payment.id}`, '_blank')}>طباعة</button></td>
+              <td>
+                <button data-testid={`payment-allocations-${payment.id}`} onClick={() => showAllocations(payment)}>
+                  تخصيصات
+                </button>
+                <button onClick={() => window.open(`/print/payment/${payment.id}`, '_blank')}>طباعة</button>
+              </td>
             </tr>
           ))}
           {payments.length === 0 && <tr><td colSpan={6} className="muted">لا مدفوعات بعد.</td></tr>}
         </tbody>
       </table>
+
+      {allocationPanel && (
+        <div className="card">
+          <h3>تخصيصات دفعات {allocationPanel.partyName}</h3>
+          {allocationPanel.rows.length === 0 ? (
+            <p className="muted" data-testid="allocations-empty">لا تخصيصات على هذه الدفعة.</p>
+          ) : (
+            <table data-testid="allocations-table">
+              <thead><tr><th>المستند</th><th>المبلغ</th><th>إجمالي المستند</th><th>المخصص كله</th><th /></tr></thead>
+              <tbody>
+                {allocationPanel.rows.map((row) => (
+                  <tr key={row.id} data-testid={`allocation-row-${row.reference}`}>
+                    <td>{row.reference}</td>
+                    <td>
+                      <input
+                        data-testid={`allocation-edit-${row.reference}`}
+                        defaultValue={String(row.amount / 100)}
+                        onBlur={(e) => saveAllocation(row, e.target.value)}
+                      />
+                    </td>
+                    <td>{money(row.documentTotal)}</td>
+                    <td>{money(row.documentAllocatedTotal)}</td>
+                    <td>
+                      <button data-testid={`allocation-release-${row.reference}`} onClick={() => releaseAllocation(row)}>
+                        فك التخصيص
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {canPost && (
         <form className="card inline" onSubmit={create} data-testid="payment-form">

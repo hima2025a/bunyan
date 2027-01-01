@@ -30,6 +30,8 @@ public sealed class BusinessCancellationService(
         if (!CertificateRules.CanMove(certificate.Status, CertificateStatus.Cancelled))
             throw new BunyanException(BunyanError.InvalidRequest, "لا يُلغى المستخلص في حالته الحالية.");
 
+        await EnsureNoAllocationsAsync(PaymentDocumentKind.Certificate, certificateId, "المستخلص", ct);
+
         if (certificate.Status == CertificateStatus.Posted)
         {
             if (certificate.DocumentId is not { } documentId)
@@ -64,6 +66,8 @@ public sealed class BusinessCancellationService(
         if (invoice.Status == PurchaseStatus.Cancelled)
             throw new BunyanException(BunyanError.AlreadyCancelled, "الفاتورة ملغاة بالفعل.");
 
+        await EnsureNoAllocationsAsync(PaymentDocumentKind.PurchaseInvoice, invoiceId, "الفاتورة", ct);
+
         if (invoice.Status == PurchaseStatus.Posted)
         {
             if (invoice.DocumentId is not { } documentId)
@@ -91,6 +95,25 @@ public sealed class BusinessCancellationService(
             invoice.Lines.OrderBy(l => l.SortOrder).Select(l => new PurchaseLineView(
                 l.Id, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList(),
             invoice.TaxRateBasisPoints, invoice.TaxValue);
+    }
+
+    /// <summary>
+    /// لا يُلغى مستند مخصَّص عليه من دفعات: الإلغاء يترك مبلغًا مخصَّصًا معلّقًا على مستند ملغى،
+    /// فرصيد الجهة يبقى غلط بدون أن يلاحظه أحد. الرسالة تسمّي المبلغ وعدد الدفعات.
+    /// </summary>
+    private async Task EnsureNoAllocationsAsync(
+        PaymentDocumentKind kind, Guid documentRefId, string label, CancellationToken ct)
+    {
+        var allocations = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && a.Kind == kind && a.DocumentRefId == documentRefId)
+            .ToListAsync(ct);
+
+        if (allocations.Count == 0)
+            return;
+
+        throw new BunyanException(BunyanError.InvalidRequest,
+            $"لا يمكن إلغاء {label}: عليه تخصيص من {allocations.Count} دفعة بإجمالي {allocations.Sum(a => a.Amount)}. "
+            + "افكّ التخصيص أولًا ثم أعد المحاولة.");
     }
 
     private static void EnsureReason(CancelBusinessDocumentRequest request)

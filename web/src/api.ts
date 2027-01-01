@@ -172,6 +172,11 @@ export type Account = { id: string; code: string; name: string; isPostable: bool
 
 export type SaveAccount = { code: string; name: string; isPostable: boolean };
 
+export type PaymentAllocationView = {
+  id: string; paymentId: string; documentId: string; kind: number;
+  reference: string; amount: number; documentTotal: number; documentAllocatedTotal: number;
+};
+
 export type OpenDocument = {
   documentId: string; kind: number; reference: string; date: string;
   total: number; allocated: number; remaining: number;
@@ -379,6 +384,11 @@ export const api = {
   createExpense: (body: unknown) => request<Expense>('/api/expenses', { method: 'POST', body: JSON.stringify(body) }),
 
   payments: () => request<Payment[]>('/api/payments'),
+  allocations: (paymentId: string) => request<PaymentAllocationView[]>(`/api/payments/${paymentId}/allocations`),
+  updateAllocation: (id: string, amount: number) =>
+    request<PaymentAllocationView>(`/api/payments/allocations/${id}`, { method: 'PUT', body: JSON.stringify({ amount }) }),
+  releaseAllocation: (id: string) =>
+    request<{ released: boolean }>(`/api/payments/allocations/${id}`, { method: 'DELETE' }),
   openDocuments: (partyName: string) =>
     request<OpenDocument[]>(`/api/payments/open-documents?partyName=${encodeURIComponent(partyName)}`),
   paymentBalances: () => request<PayeeBalance[]>('/api/payments/balances'),
