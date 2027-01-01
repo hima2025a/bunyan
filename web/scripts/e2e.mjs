@@ -21,6 +21,17 @@ function freePort() {
   });
 }
 
+// بناء الـAPI قبل التشغيل: Playwright يستخدم --no-build، فتغيير في قاعدة أو خدمة
+// يظل غير مختبر إن لم يُبنَ — وهذا سبّب فشلًا متكررًا في جولات سابقة.
+const build = spawnSync('dotnet', ['build', '../src/Bunyan.Api', '-c', 'Release', '--nologo'], {
+  stdio: 'inherit',
+  shell: true,
+});
+if (build.status !== 0) {
+  console.error('فشل بناء الـAPI قبل اختبار الواجهة.');
+  process.exit(build.status ?? 1);
+}
+
 const port = await freePort();
 writeFileSync(portFile, String(port));
 
