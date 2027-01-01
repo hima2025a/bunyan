@@ -12,7 +12,8 @@ public sealed record ProjectSummary(
     ProjectStatus Status,
     DateOnly? StartDate,
     DateOnly? PlannedEndDate,
-    int DocumentCount);
+    int DocumentCount,
+    Guid? CustomerId = null);
 
 public sealed record CreateProjectRequest(
     string Code,
@@ -23,7 +24,8 @@ public sealed record CreateProjectRequest(
     long ContractValue,
     DateOnly? StartDate,
     DateOnly? PlannedEndDate,
-    string? Notes);
+    string? Notes,
+    Guid? CustomerId = null);
 
 public sealed record UpdateProjectRequest(
     string Name,
@@ -33,7 +35,8 @@ public sealed record UpdateProjectRequest(
     long ContractValue,
     DateOnly? StartDate,
     DateOnly? PlannedEndDate,
-    string? Notes);
+    string? Notes,
+    Guid? CustomerId = null);
 
 /// <summary>إدارة المشروعات. القراءة بصلاحية العرض، والكتابة بصلاحية إدارة البيانات الأساسية.</summary>
 public interface IProjectService

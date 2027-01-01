@@ -232,11 +232,13 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
 function ProjectsScreen({ canManage }: { canManage: boolean }) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState('');
-  const [form, setForm] = useState({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '' });
+  const [form, setForm] = useState({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '', customerId: '' });
+  const [customers, setCustomers] = useState<Party[]>([]);
 
   const load = useCallback(async () => {
     try {
       setProjects(await api.projects());
+      setCustomers(await api.parties(0));
       setError('');
     } catch (failure) {
       setError(describe(failure));
@@ -252,9 +254,9 @@ function ProjectsScreen({ canManage }: { canManage: boolean }) {
         code: form.code, name: form.name, clientName: form.clientName,
         contractNumber: form.contractNumber, contractDate: null,
         contractValue: toMinor(form.contractValue), startDate: form.startDate || null,
-        plannedEndDate: null, notes: null,
+        plannedEndDate: null, notes: null, customerId: form.customerId || null,
       });
-      setForm({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '' });
+      setForm({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '', customerId: '' });
       await load();
     } catch (failure) {
       setError(describe(failure));
@@ -312,7 +314,20 @@ function ProjectsScreen({ canManage }: { canManage: boolean }) {
             <label>الاسم<input data-testid="project-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
           </div>
           <div className="row">
-            <label>العميل<input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></label>
+            <label>العميل (نص)<input data-testid="project-client-name" value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></label>
+            <label>العميل من الدليل
+              <select
+                data-testid="project-customer"
+                value={form.customerId}
+                onChange={(e) => {
+                  const chosen = customers.find((c) => c.id === e.target.value);
+                  setForm({ ...form, customerId: e.target.value, clientName: chosen ? chosen.name : form.clientName });
+                }}
+              >
+                <option value="">— بدون ربط —</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+              </select>
+            </label>
             <label>رقم العقد<input value={form.contractNumber} onChange={(e) => setForm({ ...form, contractNumber: e.target.value })} /></label>
           </div>
           <div className="row">

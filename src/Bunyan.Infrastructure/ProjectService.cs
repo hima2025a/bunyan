@@ -41,6 +41,8 @@ public sealed class ProjectService(
         if (await db.Projects.AnyAsync(p => p.CompanyId == CompanyId && p.Code == code, ct))
             throw new BunyanException(BunyanError.InvalidRequest, "يوجد مشروع بنفس الكود.");
 
+        await EnsureCustomerAsync(request.CustomerId, ct);
+
         var project = new Project
         {
             CompanyId = CompanyId,
@@ -54,6 +56,7 @@ public sealed class ProjectService(
             PlannedEndDate = request.PlannedEndDate,
             Status = ProjectStatus.Planned,
             Notes = request.Notes,
+            CustomerId = request.CustomerId,
         };
 
         db.Projects.Add(project);
@@ -77,6 +80,8 @@ public sealed class ProjectService(
         if (problems.Count > 0)
             throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
 
+        await EnsureCustomerAsync(request.CustomerId, ct);
+
         project.Name = request.Name.Trim();
         project.ClientName = (request.ClientName ?? "").Trim();
         project.ContractNumber = (request.ContractNumber ?? "").Trim();
@@ -85,6 +90,7 @@ public sealed class ProjectService(
         project.StartDate = request.StartDate;
         project.PlannedEndDate = request.PlannedEndDate;
         project.Notes = request.Notes;
+        project.CustomerId = request.CustomerId;
         await db.SaveChangesAsync(ct);
 
         await audit.RecordAsync(new AuditEvent(AuditAction.ProjectUpdated, "Project", project.Id,
@@ -115,7 +121,19 @@ public sealed class ProjectService(
         await db.Projects.SingleOrDefaultAsync(p => p.CompanyId == CompanyId && p.Id == projectId, ct)
         ?? throw new BunyanException(BunyanError.NotFound, "المشروع غير موجود.");
 
+    /// <summary>العميل المختار يجب أن يكون موجودًا في نفس الشركة ونوعه «عميل».</summary>
+    private async Task EnsureCustomerAsync(Guid? customerId, CancellationToken ct)
+    {
+        if (customerId is not { } id)
+            return;
+
+        var exists = await db.Parties.AnyAsync(p => p.CompanyId == CompanyId && p.Id == id
+                                                    && p.Kind == PartyKind.Customer, ct);
+        if (!exists)
+            throw new BunyanException(BunyanError.InvalidRequest, "العميل المختار غير موجود في دليل العملاء.");
+    }
+
     private static ProjectSummary ToSummary(Project p, int documents) => new(
         p.Id, p.Code, p.Name, p.ClientName, p.ContractNumber, p.ContractValue, p.Status,
-        p.StartDate, p.PlannedEndDate, documents);
+        p.StartDate, p.PlannedEndDate, documents, p.CustomerId);
 }

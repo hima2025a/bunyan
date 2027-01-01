@@ -60,6 +60,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.ClientName).HasMaxLength(128).IsRequired();
             e.Property(x => x.ContractNumber).HasMaxLength(64).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.CustomerId });
         });
 
         model.Entity<Account>(e =>

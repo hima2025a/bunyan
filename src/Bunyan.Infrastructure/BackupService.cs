@@ -86,8 +86,8 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         var size = new FileInfo(path).Length;
         try
         {
-            using var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
-            connection.Open();
+            // Pooling=False + using: لا يبقى مقبض مفتوح على ملف النسخة، فيمكن للمستخدم حذفه أو نقله بعد الفحص.
+            using var connection = OpenReadOnly(path);
 
             using (var integrity = connection.CreateCommand())
             {
@@ -170,11 +170,20 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         return Path.IsPathRooted(dataSource) ? dataSource : Path.GetFullPath(dataSource);
     }
 
+    /// <summary>اتصال قراءة فقط بلا تجميع: يُغلق ويُحرَّر فورًا، فلا يقفل ملفًا يملكه المستخدم.</summary>
+    private static SqliteConnection OpenReadOnly(string path)
+    {
+        var connection = new SqliteConnection($"Data Source={path};Mode=ReadOnly;Pooling=False");
+        connection.Open();
+        return connection;
+    }
+
     private static void BackupSqlite(string sourcePath, string destinationPath)
     {
-        using var source = new SqliteConnection($"Data Source={sourcePath}");
+        // Pooling=False على الطرفين: ملف النسخة ليس ملف قاعدة يشغّلها النظام، ولا يجوز أن يبقى مقبض عليه.
+        using var source = new SqliteConnection($"Data Source={sourcePath};Pooling=False");
         source.Open();
-        using var destination = new SqliteConnection($"Data Source={destinationPath}");
+        using var destination = new SqliteConnection($"Data Source={destinationPath};Pooling=False");
         destination.Open();
         source.BackupDatabase(destination);
     }

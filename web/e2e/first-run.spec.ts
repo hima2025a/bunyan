@@ -29,10 +29,22 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('nav-roles')).toBeVisible();
   await expect(page.getByTestId('nav-audit')).toBeVisible();
 
-  // 3) المشروعات: إنشاء مشروع
+  // 2.9) دليل العملاء: عميل يُربط به المشروع
+  await page.getByTestId('nav-parties').click();
+  await page.getByTestId('party-code').fill('CL-1');
+  await page.getByTestId('party-name').fill('شركة الإسكان');
+  await page.getByTestId('party-phone').fill('01000000000');
+  await page.getByTestId('party-create').click();
+  await expect(page.getByTestId('party-row-CL-1')).toContainText('شركة الإسكان');
+  await page.getByTestId('party-kind-1').click();
+  await expect(page.getByTestId('party-row-CL-1')).toHaveCount(0);
+
+  // 3) المشروعات: إنشاء مشروع مربوط بالعميل من الدليل
+  await page.getByTestId('nav-projects').click();
   await page.getByTestId('project-code').fill('PRJ-001');
   await page.getByTestId('project-name').fill('برج المعادي');
   await page.getByTestId('project-value').fill('12000000');
+  await page.getByTestId('project-customer').selectOption({ label: 'CL-1 — شركة الإسكان' });
   await page.getByTestId('project-create').click();
   await expect(page.getByTestId('project-PRJ-001')).toBeVisible();
   await expect(page.getByTestId('project-PRJ-001')).toContainText('مخطط');
@@ -251,16 +263,6 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   // 6) سجل التدقيق يحمل ما حدث
   await page.getByTestId('nav-audit').click();
   await expect(page.getByTestId('audit-table')).toContainText('Project');
-
-  // 6.05) العملاء والمقاولون: إضافة عميل، وظهوره في نوعه فقط
-  await page.getByTestId('nav-parties').click();
-  await page.getByTestId('party-code').fill('CL-1');
-  await page.getByTestId('party-name').fill('شركة الإسكان');
-  await page.getByTestId('party-phone').fill('01000000000');
-  await page.getByTestId('party-create').click();
-  await expect(page.getByTestId('party-row-CL-1')).toContainText('شركة الإسكان');
-  await page.getByTestId('party-kind-1').click();
-  await expect(page.getByTestId('party-row-CL-1')).toHaveCount(0);
 
   // 6.1) شاشة النسخ الاحتياطي: تُظهر مكان النسخ على الجهاز وتُنشئ نسخة فعلية
   await page.getByTestId('nav-backup').click();

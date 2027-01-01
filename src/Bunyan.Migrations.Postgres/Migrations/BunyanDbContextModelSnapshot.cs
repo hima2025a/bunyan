@@ -1178,6 +1178,9 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.Property<long>("ContractValue")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -1204,6 +1207,8 @@ namespace Bunyan.Migrations.Postgres.Migrations
 
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique();
+
+                    b.HasIndex("CompanyId", "CustomerId");
 
                     b.ToTable("Projects");
                 });

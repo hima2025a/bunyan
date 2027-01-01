@@ -1173,6 +1173,9 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                     b.Property<long>("ContractValue")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -1199,6 +1202,8 @@ namespace Bunyan.Migrations.Sqlite.Migrations
 
                     b.HasIndex("CompanyId", "Code")
                         .IsUnique();
+
+                    b.HasIndex("CompanyId", "CustomerId");
 
                     b.ToTable("Projects");
                 });

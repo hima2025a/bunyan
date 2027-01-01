@@ -16,25 +16,8 @@ public sealed class BackupTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", null);
-
-        // ويندوز يرفض حذف ملف ما زال مقبضاً مفتوحاً عليه؛ نغلق مجمع اتصالات SQLite أولاً.
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        if (!Directory.Exists(_folder))
-            return;
-
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                Directory.Delete(_folder, recursive: true);
-                return;
-            }
-            catch (IOException) when (attempt < 4)
-            {
-                Thread.Sleep(100);
-                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            }
-        }
+        if (Directory.Exists(_folder))
+            Directory.Delete(_folder, recursive: true);
     }
 
     private static BackupService Service(TestDb t, BunyanDbContext db) =>
@@ -91,6 +74,35 @@ public sealed class BackupTests : IDisposable
 
         Assert.False(check.Ok);
         Assert.Contains("SQLite", check.Message);
+    }
+
+    [Fact]
+    public async Task Verified_backup_file_is_not_locked_and_can_be_deleted()
+    {
+        if (TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+        BackupFile backup;
+        await using (var db = t.NewContext())
+        {
+            await t.PostAsync(t.Request(9_000));
+            backup = await Service(t, db).CreateAsync();
+        }
+
+        using (var db = t.NewContext())
+        {
+            var check = Service(t, db).Verify(backup.FileName);
+            Assert.True(check.Ok, check.Message);
+        }
+
+        // بعد الفحص: الملف قابل للفتح حصريًا (لا مقبض مفتوح عليه) وقابل للحذف.
+        using (File.Open(backup.FullPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+        }
+
+        File.Delete(backup.FullPath);
+        Assert.False(File.Exists(backup.FullPath));
     }
 
     [Fact]

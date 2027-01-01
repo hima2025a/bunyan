@@ -38,6 +38,8 @@ public sealed class Project : Entity
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string ClientName { get; set; } = "";
+    /// <summary>العميل من دليل العملاء إن اختير؛ ويبقى الاسم النصي كما هو للمشروعات القديمة.</summary>
+    public Guid? CustomerId { get; set; }
     public string ContractNumber { get; set; } = "";
     public DateOnly? ContractDate { get; set; }
     /// <summary>قيمة العقد بالوحدة الصغرى للعملة.</summary>

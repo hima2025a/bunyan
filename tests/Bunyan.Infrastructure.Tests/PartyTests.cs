@@ -91,3 +91,52 @@ public sealed class PartyTests
         Assert.Equal(BunyanError.NotAuthorized, failure.Error);
     }
 }
+
+/// <summary>ربط المشروع بعميل من الدليل: الاسم النصي القديم يبقى كما هو، والربط يُضاف بجانبه.</summary>
+public sealed class ProjectCustomerLinkTests
+{
+    [Fact]
+    public async Task Project_links_to_a_customer_and_keeps_the_free_text_name()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var parties = new PartyService(db, t.Session, t.Authorizer, t.Audit(db));
+        var customer = await parties.CreateAsync(new SavePartyRequest(
+            PartyKind.Customer, "C-100", "شركة الإسكان", null, null, null));
+
+        var projects = new ProjectService(db, t.Authorizer, t.Session, t.Audit(db));
+        var project = await projects.CreateAsync(new CreateProjectRequest(
+            "PRJ-9", "برج النيل", "اسم قديم مكتوب يدويًا", "CN-9", null, 1_000_000,
+            null, null, null, customer.Id));
+
+        Assert.Equal(customer.Id, project.CustomerId);
+        Assert.Equal("اسم قديم مكتوب يدويًا", project.ClientName);
+    }
+
+    [Fact]
+    public async Task Project_without_a_customer_link_keeps_working()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var projects = new ProjectService(db, t.Authorizer, t.Session, t.Audit(db));
+
+        var project = await projects.CreateAsync(new CreateProjectRequest(
+            "PRJ-10", "مشروع قديم", "عميل نصي", "CN-10", null, 500_000, null, null, null));
+
+        Assert.Null(project.CustomerId);
+        Assert.Equal("عميل نصي", project.ClientName);
+    }
+
+    [Fact]
+    public async Task Linking_to_a_missing_customer_is_refused()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var projects = new ProjectService(db, t.Authorizer, t.Session, t.Audit(db));
+
+        var failure = await Assert.ThrowsAsync<BunyanException>(() => projects.CreateAsync(new CreateProjectRequest(
+            "PRJ-11", "مشروع", "عميل", "CN-11", null, 500_000, null, null, null, Guid.CreateVersion7())));
+
+        Assert.Equal(BunyanError.InvalidRequest, failure.Error);
+    }
+}
