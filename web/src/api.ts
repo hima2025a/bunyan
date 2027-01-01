@@ -172,6 +172,13 @@ export type Account = { id: string; code: string; name: string; isPostable: bool
 
 export type SaveAccount = { code: string; name: string; isPostable: boolean };
 
+export type VatReportLine = { accountCode: string; accountName: string; debit: number; credit: number; net: number };
+
+export type VatReport = {
+  from: string | null; to: string | null; outputVat: number; inputVat: number; netDue: number;
+  lines: VatReportLine[];
+};
+
 export type Party = {
   id: string; kind: number; code: string; name: string;
   phone: string | null; taxNumber: string | null; address: string | null; isActive: boolean;
@@ -328,6 +335,8 @@ export const api = {
   closeYear: (year: number) => request<FiscalPeriod[]>(`/api/closing/years/${year}/close`, { method: 'POST' }),
   openingBalances: (year: number) => request<OpeningBalance[]>(`/api/closing/opening-balances?year=${year}`),
 
+  vat: (from?: string, to?: string) =>
+    request<VatReport>(`/api/reports/vat${from || to ? `?from=${from ?? ''}&to=${to ?? ''}` : ''}`),
   trialBalance: () => request<TrialBalanceRow[]>('/api/reports/trial-balance'),
   ledger: (accountId: string) => request<LedgerRow[]>(`/api/reports/ledger/${accountId}`),
   cashBank: () => request<AccountBalanceRow[]>('/api/reports/cash-bank'),

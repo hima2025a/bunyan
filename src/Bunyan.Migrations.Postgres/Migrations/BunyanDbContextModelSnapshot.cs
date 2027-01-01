@@ -237,6 +237,12 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<int>("TaxRateBasisPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TaxValue")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint");
@@ -1253,6 +1259,12 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.Property<string>("SupplierReference")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<int>("TaxRateBasisPoints")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TaxValue")
+                        .HasColumnType("bigint");
 
                     b.Property<long>("Total")
                         .HasColumnType("bigint");

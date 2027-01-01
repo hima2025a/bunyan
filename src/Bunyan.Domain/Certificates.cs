@@ -29,6 +29,11 @@ public sealed class Certificate : Entity
     /// <summary>نسبة استرداد الدفعة المقدمة بأجزاء من عشرة آلاف.</summary>
     public int AdvanceBasisPoints { get; set; }
 
+    /// <summary>نسبة الضريبة وقت إنشاء المستخلص بأجزاء من عشرة آلاف (١٤٪ = 1400). محفوظة على المستند.</summary>
+    public int TaxRateBasisPoints { get; set; }
+    /// <summary>قيمة الضريبة المحسوبة والمحفوظة وقت الإنشاء، فلا تتغيّر بتغيّر النسبة لاحقًا.</summary>
+    public long TaxValue { get; set; }
+
     public long GrossValue { get; set; }
     public long RetentionValue { get; set; }
     public long AdvanceValue { get; set; }
@@ -67,9 +72,13 @@ public static class CertificateRules
     /// <summary>يعيد قائمة المشاكل؛ فارغة معناها أن المدخلات صالحة.</summary>
     public static IReadOnlyList<string> Check(DateOnly periodFrom, DateOnly periodTo,
         int retentionBasisPoints, int advanceBasisPoints, IEnumerable<CertificateLine> lines,
-        CertificateKind kind = CertificateKind.Client, string? payeeName = null)
+        CertificateKind kind = CertificateKind.Client, string? payeeName = null,
+        int taxRateBasisPoints = 0)
     {
         var problems = new List<string>();
+
+        if (taxRateBasisPoints is < 0 or > FullPercent)
+            problems.Add("نسبة الضريبة يجب أن تكون بين ٠٪ و١٠٠٪.");
 
         if (periodTo < periodFrom)
             problems.Add("نهاية فترة المستخلص قبل بدايتها.");
@@ -94,6 +103,13 @@ public static class CertificateRules
 
         return problems;
     }
+
+    /// <summary>الضريبة على قيمة الأعمال، تُحسب مرة واحدة وتُحفظ على المستخلص.</summary>
+    public static long TaxAmount(long grossValue, int taxRateBasisPoints) =>
+        taxRateBasisPoints <= 0
+            ? 0
+            : (long)decimal.Round(grossValue * (decimal)taxRateBasisPoints / FullPercent,
+                0, MidpointRounding.AwayFromZero);
 
     /// <summary>يحسب الإجمالي والمحتجز والدفعة المقدمة والصافي من قيمة الأعمال.</summary>
     public static (long Gross, long Retention, long Advance, long Net) Totals(

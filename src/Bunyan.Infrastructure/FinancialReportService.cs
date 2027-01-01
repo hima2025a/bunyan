@@ -11,8 +11,43 @@ namespace Bunyan.Infrastructure;
 public sealed class FinancialReportService(BunyanDbContext db, IAuthorizer authorizer, IUserContext session)
     : IFinancialReportService
 {
+    private const string VatInputCode = "1250";
+    private const string VatOutputCode = "2150";
+
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
+
+    public async Task<VatReport> VatAsync(DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var codes = new[] { VatInputCode, VatOutputCode };
+
+        var query = from line in db.JournalLines.AsNoTracking()
+                    join entry in db.JournalEntries.AsNoTracking() on line.EntryId equals entry.Id
+                    join account in db.Accounts.AsNoTracking() on line.AccountId equals account.Id
+                    where line.CompanyId == CompanyId && codes.Contains(account.Code)
+                    select new { account.Code, account.Name, line.Debit, line.Credit, entry.EntryDate };
+
+        if (from is { } start)
+            query = query.Where(x => x.EntryDate >= start);
+        if (to is { } end)
+            query = query.Where(x => x.EntryDate <= end);
+
+        var rows = await query.ToListAsync(ct);
+
+        var lines = rows
+            .GroupBy(x => new { x.Code, x.Name })
+            .OrderBy(g => g.Key.Code)
+            .Select(g => new VatReportLine(g.Key.Code, g.Key.Name, g.Sum(x => x.Debit), g.Sum(x => x.Credit),
+                g.Sum(x => x.Credit) - g.Sum(x => x.Debit)))
+            .ToList();
+
+        var output = lines.Where(l => l.AccountCode == VatOutputCode).Sum(l => l.Net);
+        var input = -lines.Where(l => l.AccountCode == VatInputCode).Sum(l => l.Net);
+
+        return new VatReport(from, to, output, input, output - input, lines);
+    }
 
     public async Task<IReadOnlyList<TrialBalanceRow>> TrialBalanceAsync(DateOnly? from = null, DateOnly? to = null, CancellationToken ct = default)
     {

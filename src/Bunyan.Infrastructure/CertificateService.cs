@@ -21,6 +21,8 @@ public sealed class CertificateService(
     public const string PayableAccountCode = "2110";
     public const string PayableRetentionAccountCode = "2140";
     public const string PayableAdvanceAccountCode = "1240";
+    public const string VatInputAccountCode = "1250";
+    public const string VatOutputAccountCode = "2150";
 
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
@@ -79,7 +81,8 @@ public sealed class CertificateService(
 
         var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
-            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName);
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName,
+            request.TaxRateBasisPoints);
         if (problems.Count > 0)
             throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
 
@@ -107,6 +110,7 @@ public sealed class CertificateService(
             PeriodTo = request.PeriodTo,
             RetentionBasisPoints = request.RetentionBasisPoints,
             AdvanceBasisPoints = request.AdvanceBasisPoints,
+            TaxRateBasisPoints = request.TaxRateBasisPoints,
             Notes = request.Notes,
             Status = CertificateStatus.Draft,
         };
@@ -135,7 +139,8 @@ public sealed class CertificateService(
         var lines = BuildLines(request.Lines);
         var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
-            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName);
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName,
+            request.TaxRateBasisPoints);
         if (problems.Count > 0)
             throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
 
@@ -143,6 +148,7 @@ public sealed class CertificateService(
         certificate.PeriodTo = request.PeriodTo;
         certificate.RetentionBasisPoints = request.RetentionBasisPoints;
         certificate.AdvanceBasisPoints = request.AdvanceBasisPoints;
+        certificate.TaxRateBasisPoints = request.TaxRateBasisPoints;
         certificate.Notes = request.Notes;
         certificate.PayeePartyId = request.PayeePartyId;
 
@@ -238,6 +244,7 @@ public sealed class CertificateService(
         certificate.RetentionValue = retention;
         certificate.AdvanceValue = advance;
         certificate.NetValue = net;
+        certificate.TaxValue = CertificateRules.TaxAmount(g, certificate.TaxRateBasisPoints);
     }
 
     /// <summary>
@@ -250,17 +257,22 @@ public sealed class CertificateService(
 
         if (certificate.Kind == CertificateKind.Client)
         {
-            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Receivable, ProjectId = certificate.ProjectId, Debit = certificate.NetValue });
+            // الضريبة تُضاف على المستحق من العميل، وتُقيَّد على حساب ضريبة المبيعات المستحقة.
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Receivable, ProjectId = certificate.ProjectId, Debit = certificate.NetValue + certificate.TaxValue });
             if (certificate.RetentionValue > 0)
                 lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Retention, ProjectId = certificate.ProjectId, Debit = certificate.RetentionValue });
             if (certificate.AdvanceValue > 0)
                 lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Advance, ProjectId = certificate.ProjectId, Debit = certificate.AdvanceValue });
             lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Revenue, ProjectId = certificate.ProjectId, Credit = certificate.GrossValue });
+            if (certificate.TaxValue > 0)
+                lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.VatOutput, ProjectId = certificate.ProjectId, Credit = certificate.TaxValue });
             return lines;
         }
 
         lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Cost, ProjectId = certificate.ProjectId, Debit = certificate.GrossValue });
-        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = certificate.ProjectId, Credit = certificate.NetValue });
+        if (certificate.TaxValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.VatInput, ProjectId = certificate.ProjectId, Debit = certificate.TaxValue });
+        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = certificate.ProjectId, Credit = certificate.NetValue + certificate.TaxValue });
         if (certificate.RetentionValue > 0)
             lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.PayableRetention, ProjectId = certificate.ProjectId, Credit = certificate.RetentionValue });
         if (certificate.AdvanceValue > 0)
@@ -270,7 +282,8 @@ public sealed class CertificateService(
 
     private sealed record AccountSet(
         Guid Receivable, Guid Retention, Guid Advance, Guid Revenue,
-        Guid Cost, Guid Payable, Guid PayableRetention, Guid PayableAdvance);
+        Guid Cost, Guid Payable, Guid PayableRetention, Guid PayableAdvance,
+        Guid VatInput, Guid VatOutput);
 
     private async Task<AccountSet> EnsureAccountsAsync(CancellationToken ct)
     {
@@ -278,6 +291,7 @@ public sealed class CertificateService(
         {
             ReceivableAccountCode, RetentionAccountCode, AdvanceAccountCode, RevenueAccountCode,
             CostAccountCode, PayableAccountCode, PayableRetentionAccountCode, PayableAdvanceAccountCode,
+            VatInputAccountCode, VatOutputAccountCode,
         };
         var existing = await db.Accounts
             .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
@@ -294,6 +308,8 @@ public sealed class CertificateService(
                      (PayableAccountCode, "دائنون"),
                      (PayableRetentionAccountCode, "محتجز مستحق للمقاولين"),
                      (PayableAdvanceAccountCode, "دفعات مقدمة للمقاولين"),
+                     (VatInputAccountCode, "ضريبة مشتريات"),
+                     (VatOutputAccountCode, "ضريبة مبيعات مستحقة"),
                  })
         {
             if (!existing.ContainsKey(code))
@@ -312,7 +328,8 @@ public sealed class CertificateService(
             existing[ReceivableAccountCode], existing[RetentionAccountCode],
             existing[AdvanceAccountCode], existing[RevenueAccountCode],
             existing[CostAccountCode], existing[PayableAccountCode],
-            existing[PayableRetentionAccountCode], existing[PayableAdvanceAccountCode]);
+            existing[PayableRetentionAccountCode], existing[PayableAdvanceAccountCode],
+            existing[VatInputAccountCode], existing[VatOutputAccountCode]);
     }
 
     private static CertificateDetail ToDetail(Certificate certificate, Project project) => new(
@@ -322,7 +339,8 @@ public sealed class CertificateService(
         certificate.GrossValue, certificate.RetentionValue, certificate.AdvanceValue, certificate.NetValue,
         certificate.Notes, certificate.DocumentId,
         certificate.Lines.OrderBy(l => l.SortOrder).Select(l => new CertificateLineView(
-            l.Id, l.SortOrder, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList());
+            l.Id, l.SortOrder, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList(),
+        certificate.TaxRateBasisPoints, certificate.TaxValue);
 
     /// <summary>المقاول المختار يجب أن يكون في نفس الشركة ونوعه «مقاول باطن».</summary>
     private async Task EnsureSubcontractorAsync(Guid? partyId, CancellationToken ct)

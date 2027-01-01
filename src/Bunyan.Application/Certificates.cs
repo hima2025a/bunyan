@@ -24,7 +24,9 @@ public sealed record CertificateSummary(
     long AdvanceValue,
     long NetValue,
     int LineCount,
-    Guid? DocumentId);
+    Guid? DocumentId,
+    int TaxRateBasisPoints = 0,
+    long TaxValue = 0);
 
 public sealed record CertificateDetail(
     Guid Id,
@@ -46,7 +48,9 @@ public sealed record CertificateDetail(
     long NetValue,
     string? Notes,
     Guid? DocumentId,
-    IReadOnlyList<CertificateLineView> Lines);
+    IReadOnlyList<CertificateLineView> Lines,
+    int TaxRateBasisPoints = 0,
+    long TaxValue = 0);
 
 public sealed record CreateCertificateRequest(
     Guid ProjectId,
@@ -58,7 +62,8 @@ public sealed record CreateCertificateRequest(
     int AdvanceBasisPoints,
     string? Notes,
     IReadOnlyList<CertificateLineInput> Lines,
-    Guid? PayeePartyId = null);
+    Guid? PayeePartyId = null,
+    int TaxRateBasisPoints = 0);
 
 public sealed record UpdateCertificateRequest(
     CertificateKind Kind,
@@ -69,7 +74,8 @@ public sealed record UpdateCertificateRequest(
     int AdvanceBasisPoints,
     string? Notes,
     IReadOnlyList<CertificateLineInput> Lines,
-    Guid? PayeePartyId = null);
+    Guid? PayeePartyId = null,
+    int TaxRateBasisPoints = 0);
 
 /// <summary>
 /// مستخلصات العملاء. التحرير بصلاحية إدارة البيانات الأساسية، والترحيل بصلاحية ترحيل المستندات،

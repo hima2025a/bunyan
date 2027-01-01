@@ -445,6 +445,9 @@ app.MapPost("/api/cheques/{id:guid}/cancel", (Guid id, Guid? operationId, IChequ
     Guard(async () => Results.Ok(await cheques.CancelAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 // ---------- التقارير المالية ----------
+app.MapGet("/api/reports/vat", (DateOnly? from, DateOnly? to, IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.VatAsync(from, to, ct))));
+
 app.MapGet("/api/reports/trial-balance", (DateOnly? from, DateOnly? to, IFinancialReportService reports, CancellationToken ct) =>
     Guard(async () => Results.Ok(await reports.TrialBalanceAsync(from, to, ct))));
 
@@ -528,6 +531,10 @@ app.MapGet("/print/certificate/{id:guid}", async (Guid id, ICertificateService c
         <tr><td>قيمة الأعمال</td><td>{PrintPages.Money0(certificate.GrossValue)}</td></tr>
         <tr><td>المحتجز ({certificate.RetentionBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(certificate.RetentionValue)}</td></tr>
         <tr><td>استرداد دفعة مقدمة ({certificate.AdvanceBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(certificate.AdvanceValue)}</td></tr>
+        {(certificate.TaxValue > 0
+            ? $"<tr><td>الضريبة ({certificate.TaxRateBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(certificate.TaxValue)}</td></tr>"
+              + $"<tr><td>الإجمالي بعد الضريبة</td><td>{PrintPages.Money0(certificate.NetValue + certificate.TaxValue)}</td></tr>"
+            : "")}
         <tr><td>الصافي المستحق</td><td>{PrintPages.Money0(certificate.NetValue)}</td></tr>
       </table>
       """;
@@ -568,7 +575,11 @@ app.MapGet("/print/purchase/{id:guid}", async (Guid id, IPurchaseService purchas
         {lines}
       </table>
       <table class="totals">
-        <tr><td>الإجمالي</td><td>{PrintPages.Money0(invoice.Total)}</td></tr>
+        <tr><td>الإجمالي قبل الضريبة</td><td>{PrintPages.Money0(invoice.Total)}</td></tr>
+        {(invoice.TaxValue > 0
+            ? $"<tr><td>الضريبة ({invoice.TaxRateBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(invoice.TaxValue)}</td></tr>"
+              + $"<tr><td>الإجمالي بعد الضريبة</td><td>{PrintPages.Money0(invoice.Total + invoice.TaxValue)}</td></tr>"
+            : "")}
       </table>
       """;
 

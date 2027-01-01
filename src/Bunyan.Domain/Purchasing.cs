@@ -23,7 +23,12 @@ public sealed class PurchaseInvoice : Entity
     public DateOnly InvoiceDate { get; set; }
     public string? SupplierReference { get; set; }
     public PurchaseStatus Status { get; set; } = PurchaseStatus.Draft;
+    /// <summary>إجمالي البنود قبل الضريبة.</summary>
     public long Total { get; set; }
+    /// <summary>نسبة الضريبة المحفوظة على الفاتورة بأجزاء من عشرة آلاف.</summary>
+    public int TaxRateBasisPoints { get; set; }
+    /// <summary>قيمة الضريبة المحسوبة والمحفوظة وقت الإنشاء.</summary>
+    public long TaxValue { get; set; }
     public string? Notes { get; set; }
     public Guid? DocumentId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
@@ -45,8 +50,16 @@ public sealed class PurchaseLine : Entity
 
 public static class PurchaseRules
 {
+    public const int MaxTaxRateBasisPoints = 10_000;
+
     public static long LineAmount(decimal quantity, long unitPrice) =>
         (long)decimal.Round(quantity * unitPrice, 0, MidpointRounding.AwayFromZero);
+
+    /// <summary>الضريبة تُحسب مرة واحدة وتُحفظ على المستند، ولا تُقرأ من إعداد متغيّر.</summary>
+    public static long TaxAmount(long baseAmount, int taxRateBasisPoints) =>
+        taxRateBasisPoints <= 0
+            ? 0
+            : (long)decimal.Round(baseAmount * taxRateBasisPoints / 10_000m, 0, MidpointRounding.AwayFromZero);
 
     public static IReadOnlyList<string> Check(string? supplierName, Guid projectId, IEnumerable<PurchaseLine> lines)
     {

@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -559,7 +559,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
   const [error, setError] = useState('');
   const [form, setForm] = useState({
     projectId: '', kind: '0', payeeName: '', payeePartyId: '',
-    periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10',
+    periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10', taxPercent: '0',
   });
   const [lines, setLines] = useState<CertificateLineInput[]>([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
 
@@ -596,6 +596,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
         periodTo: form.periodTo,
         retentionBasisPoints: Math.round(Number(form.retentionPercent) * 100),
         advanceBasisPoints: Math.round(Number(form.advancePercent) * 100),
+        taxRateBasisPoints: Math.round(Number(form.taxPercent) * 100),
         notes: null,
         lines: lines.filter((line) => line.description.trim().length > 0)
           .map((line) => ({ ...line, unitPrice: toMinor(String(line.unitPrice)) })),
@@ -700,6 +701,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
             <label>نسبة المحتجز ٪<input data-testid="certificate-retention" value={form.retentionPercent} onChange={(e) => setForm({ ...form, retentionPercent: e.target.value })} /></label>
           </div>
           <label>نسبة استرداد الدفعة المقدمة ٪<input data-testid="certificate-advance" value={form.advancePercent} onChange={(e) => setForm({ ...form, advancePercent: e.target.value })} /></label>
+          <label>نسبة الضريبة ٪<input data-testid="certificate-tax" value={form.taxPercent} onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} /></label>
 
           <h4>البنود</h4>
           {lines.map((line, index) => (
@@ -883,7 +885,7 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
   const [supplierForm, setSupplierForm] = useState({ code: '', name: '', phone: '' });
   const [form, setForm] = useState({
     supplierId: '', projectId: '', invoiceDate: '2027-01-20',
-    description: '', unit: 'طن', quantity: '1', unitPrice: '',
+    description: '', unit: 'طن', quantity: '1', unitPrice: '', taxPercent: '0',
   });
 
   const load = useCallback(async () => {
@@ -931,6 +933,7 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
           description: form.description, unit: form.unit,
           quantity: Number(form.quantity), unitPrice: toMinor(form.unitPrice),
         }],
+        taxRateBasisPoints: Math.round(Number(form.taxPercent) * 100),
       });
       setForm({ ...form, description: '', quantity: '1', unitPrice: '' });
       await load();
@@ -1006,6 +1009,7 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
             <div className="row">
               <label>سعر الوحدة<input data-testid="purchase-price" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} required /></label>
               <label>التاريخ<input data-testid="purchase-date" value={form.invoiceDate} onChange={(e) => setForm({ ...form, invoiceDate: e.target.value })} /></label>
+              <label>نسبة الضريبة ٪<input data-testid="purchase-tax" value={form.taxPercent} onChange={(e) => setForm({ ...form, taxPercent: e.target.value })} /></label>
             </div>
             <button type="submit" data-testid="purchase-create">إنشاء الفاتورة</button>
           </form>
@@ -1821,6 +1825,9 @@ function FinancialReportsScreen() {
   const [movement, setMovement] = useState<ProjectMovementRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
   const [ledgerAccount, setLedgerAccount] = useState('');
+  const [vatFrom, setVatFrom] = useState('2027-01-01');
+  const [vatTo, setVatTo] = useState('2027-12-31');
+  const [vat, setVat] = useState<VatReport | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
@@ -1850,6 +1857,14 @@ function FinancialReportsScreen() {
     }
   }
 
+  async function showVat() {
+    try {
+      setVat(await api.vat(vatFrom, vatTo));
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
   async function showLedger(accountId: string) {
     setLedgerAccount(accountId);
     if (!accountId) { setLedger([]); return; }
@@ -1864,6 +1879,33 @@ function FinancialReportsScreen() {
     <section>
       <h2>التقارير المالية</h2>
       {error && <p className="error" data-testid="financial-error">{error}</p>}
+
+      <h3>إقرار الضريبة</h3>
+      <div className="row">
+        <label>من<input data-testid="vat-from" value={vatFrom} onChange={(e) => setVatFrom(e.target.value)} /></label>
+        <label>إلى<input data-testid="vat-to" value={vatTo} onChange={(e) => setVatTo(e.target.value)} /></label>
+        <button data-testid="vat-run" onClick={showVat}>احتساب</button>
+      </div>
+      {vat && (
+        <div className="card">
+          <table data-testid="vat-table">
+            <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>الصافي</th></tr></thead>
+            <tbody>
+              {vat.lines.map((line) => (
+                <tr key={line.accountCode}>
+                  <td>{line.accountCode} — {line.accountName}</td>
+                  <td>{money(line.debit)}</td>
+                  <td>{money(line.credit)}</td>
+                  <td>{money(line.net)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p data-testid="vat-summary">
+            ضريبة مبيعات مستحقة {money(vat.outputVat)} − ضريبة مشتريات {money(vat.inputVat)} = مستحق {money(vat.netDue)}
+          </p>
+        </div>
+      )}
 
       <h3>ميزان المراجعة</h3>
       <table data-testid="trial-balance-table">

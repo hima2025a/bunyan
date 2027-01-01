@@ -14,6 +14,7 @@ public sealed class PurchaseService(
 {
     public const string MaterialAccountCode = "5120";
     public const string PayableAccountCode = "2110";
+    public const string VatInputAccountCode = "1250";
 
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
@@ -79,7 +80,8 @@ public sealed class PurchaseService(
 
         return rows.Select(x => new PurchaseInvoiceSummary(
             x.invoice.Id, x.invoice.ProjectId, x.project.Code, x.supplier.Name, x.invoice.InvoiceDate,
-            x.invoice.Status, x.invoice.Total, counts.GetValueOrDefault(x.invoice.Id), x.invoice.DocumentId)).ToList();
+            x.invoice.Status, x.invoice.Total, counts.GetValueOrDefault(x.invoice.Id), x.invoice.DocumentId,
+            x.invoice.TaxRateBasisPoints, x.invoice.TaxValue)).ToList();
     }
 
     public async Task<PurchaseInvoiceDetail> GetAsync(Guid invoiceId, CancellationToken ct = default)
@@ -131,6 +133,8 @@ public sealed class PurchaseService(
             Notes = request.Notes,
             Status = PurchaseStatus.Draft,
             Total = lines.Sum(l => l.Amount),
+            TaxRateBasisPoints = request.TaxRateBasisPoints,
+            TaxValue = PurchaseRules.TaxAmount(lines.Sum(l => l.Amount), request.TaxRateBasisPoints),
             Lines = lines,
             CreatedByUserId = session.UserId,
         };
@@ -162,8 +166,10 @@ public sealed class PurchaseService(
         var lines = new List<JournalLine>
         {
             new() { CompanyId = CompanyId, AccountId = accounts.Material, ProjectId = invoice.ProjectId, Debit = invoice.Total },
-            new() { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = invoice.ProjectId, Credit = invoice.Total },
+            new() { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = invoice.ProjectId, Credit = invoice.Total + invoice.TaxValue },
         };
+        if (invoice.TaxValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.VatInput, ProjectId = invoice.ProjectId, Debit = invoice.TaxValue });
 
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, "PURCH", invoice.InvoiceDate, operationId, invoice.ProjectId, lines), ct);
@@ -188,17 +194,22 @@ public sealed class PurchaseService(
             invoice.InvoiceDate, invoice.SupplierReference, invoice.Status, invoice.Total, invoice.Notes,
             invoice.DocumentId,
             invoice.Lines.OrderBy(l => l.SortOrder).Select(l => new PurchaseLineView(
-                l.Id, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList());
+                l.Id, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList(),
+            invoice.TaxRateBasisPoints, invoice.TaxValue);
     }
 
-    private async Task<(Guid Material, Guid Payable)> EnsureAccountsAsync(CancellationToken ct)
+    private async Task<(Guid Material, Guid Payable, Guid VatInput)> EnsureAccountsAsync(CancellationToken ct)
     {
-        var codes = new[] { MaterialAccountCode, PayableAccountCode };
+        var codes = new[] { MaterialAccountCode, PayableAccountCode, VatInputAccountCode };
         var existing = await db.Accounts
             .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
             .ToDictionaryAsync(a => a.Code, a => a.Id, ct);
 
-        foreach (var (code, name) in new[] { (MaterialAccountCode, "مواد ومشتريات"), (PayableAccountCode, "دائنون") })
+        foreach (var (code, name) in new[]
+                 {
+                     (MaterialAccountCode, "مواد ومشتريات"), (PayableAccountCode, "دائنون"),
+                     (VatInputAccountCode, "ضريبة مشتريات"),
+                 })
         {
             if (!existing.ContainsKey(code))
             {
@@ -209,6 +220,6 @@ public sealed class PurchaseService(
             }
         }
 
-        return (existing[MaterialAccountCode], existing[PayableAccountCode]);
+        return (existing[MaterialAccountCode], existing[PayableAccountCode], existing[VatInputAccountCode]);
     }
 }

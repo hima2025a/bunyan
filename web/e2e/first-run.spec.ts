@@ -56,6 +56,7 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-to').fill('2027-01-31');
   await page.getByTestId('certificate-retention').fill('5');
   await page.getByTestId('certificate-advance').fill('10');
+  await page.getByTestId('certificate-tax').fill('14');
   await page.getByTestId('line-description-0').fill('أعمال خرسانة');
   await page.getByTestId('line-quantity-0').fill('100');
   await page.getByTestId('line-price-0').fill('1000');
@@ -82,6 +83,8 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(printTab.locator('body')).toContainText('مستخلص عميل');
   await expect(printTab.locator('body')).toContainText('شركة المقاولات');
   await expect(printTab.locator('body')).toContainText('100٬000٫00');
+  await expect(printTab.locator('body')).toContainText('الضريبة (14٪)');
+  await expect(printTab.locator('body')).toContainText('14٬000٫00');
   await printTab.close();
 
   // 3.6) مستخلص مقاول فرعي على نفس المشروع ونفس الفترة: لا يتعارض مع مستخلص العميل
@@ -263,6 +266,14 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   // 6) سجل التدقيق يحمل ما حدث
   await page.getByTestId('nav-audit').click();
   await expect(page.getByTestId('audit-table')).toContainText('Project');
+
+  // 6.055) إقرار الضريبة: يحتسب من القيود المرحّلة
+  await page.getByTestId('nav-financial').click();
+  await page.getByTestId('vat-run').click();
+  // مستخلص العميل (مبيعات ١٤٪) ومستخلص المقاول (مشتريات ١٤٪) في نفس الفترة ⇒ الصافي صفر.
+  await expect(page.getByTestId('vat-summary')).toContainText('ضريبة مبيعات مستحقة ١٤٬٠٠٠');
+  await expect(page.getByTestId('vat-summary')).toContainText('ضريبة مشتريات ١٤٬٠٠٠');
+  await expect(page.getByTestId('vat-summary')).toContainText('مستحق ٠');
 
   // 6.06) كشف حساب العميل: يعرض مستخلص العميل المرحّل
   await page.getByTestId('nav-parties').click();
