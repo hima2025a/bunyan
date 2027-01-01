@@ -78,6 +78,8 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasIndex(x => new { x.CompanyId, x.Year, x.Number }).IsUnique();
             e.HasIndex(x => new { x.CompanyId, x.ProjectId, x.PeriodFrom });
             e.Property(x => x.Notes).HasMaxLength(512);
+            e.Property(x => x.PayeeName).HasMaxLength(128).IsRequired();
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.ProjectId, x.PeriodFrom });
             e.HasMany(x => x.Lines).WithOne()
                 .HasForeignKey(x => new { x.CompanyId, x.CertificateId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });

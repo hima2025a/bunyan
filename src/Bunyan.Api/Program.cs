@@ -185,8 +185,8 @@ app.MapPost("/api/projects/{id:guid}/status", (Guid id, ProjectStatus status, IP
     }));
 
 // ---------- مستخلصات العملاء ----------
-app.MapGet("/api/certificates", (Guid? projectId, ICertificateService certificates, CancellationToken ct) =>
-    Guard(async () => Results.Ok(await certificates.ListAsync(projectId, ct))));
+app.MapGet("/api/certificates", (Guid? projectId, CertificateKind? kind, ICertificateService certificates, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await certificates.ListAsync(projectId, kind, ct))));
 
 app.MapGet("/api/certificates/{id:guid}", (Guid id, ICertificateService certificates, CancellationToken ct) =>
     Guard(async () => Results.Ok(await certificates.GetAsync(id, ct))));

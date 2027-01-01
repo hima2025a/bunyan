@@ -26,7 +26,8 @@ export type CertificateLine = {
 };
 
 export type Certificate = {
-  id: string; projectId: string; projectCode: string; projectName: string;
+  id: string; kind: number; payeeName: string;
+  projectId: string; projectCode: string; projectName: string;
   year: number; number: number; periodFrom: string; periodTo: string; status: number;
   grossValue: number; retentionValue: number; advanceValue: number; netValue: number;
   lineCount: number; documentId: string | null;
@@ -40,6 +41,12 @@ export type CertificateDetail = Certificate & {
 export type CertificateLineInput = { description: string; unit: string; quantity: number; unitPrice: number };
 
 export const CERTIFICATE_STATUS = ['مسودة', 'معتمد', 'مُرحَّل', 'ملغى'];
+
+export const CERTIFICATE_KINDS = ['مستخلص عميل', 'مستخلص مقاول فرعي', 'مستخلص عمالة'];
+
+export function certificateKindName(kind: number): string {
+  return CERTIFICATE_KINDS[kind] ?? String(kind);
+}
 
 export function certificateStatusName(status: number): string {
   return CERTIFICATE_STATUS[status] ?? String(status);
@@ -116,8 +123,13 @@ export const api = {
   audit: (userName?: string) =>
     request<AuditEntry[]>(`/api/audit${userName ? `?userName=${encodeURIComponent(userName)}` : ''}`),
 
-  certificates: (projectId?: string) =>
-    request<Certificate[]>(`/api/certificates${projectId ? `?projectId=${projectId}` : ''}`),
+  certificates: (projectId?: string, kind?: number) => {
+    const query = new URLSearchParams();
+    if (projectId) query.set('projectId', projectId);
+    if (kind !== undefined) query.set('kind', String(kind));
+    const suffix = query.toString();
+    return request<Certificate[]>(`/api/certificates${suffix ? `?${suffix}` : ''}`);
+  },
   certificate: (id: string) => request<CertificateDetail>(`/api/certificates/${id}`),
   createCertificate: (body: unknown) =>
     request<CertificateDetail>('/api/certificates', { method: 'POST', body: JSON.stringify(body) }),

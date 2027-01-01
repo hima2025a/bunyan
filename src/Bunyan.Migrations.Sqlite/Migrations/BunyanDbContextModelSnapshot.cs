@@ -193,6 +193,9 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                     b.Property<long>("GrossValue")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("NetValue")
                         .HasColumnType("INTEGER");
 
@@ -202,6 +205,11 @@ namespace Bunyan.Migrations.Sqlite.Migrations
 
                     b.Property<long>("Number")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("PayeeName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
 
                     b.Property<DateOnly>("PeriodFrom")
                         .HasColumnType("TEXT");
@@ -234,6 +242,8 @@ namespace Bunyan.Migrations.Sqlite.Migrations
 
                     b.HasIndex("CompanyId", "Year", "Number")
                         .IsUnique();
+
+                    b.HasIndex("CompanyId", "Kind", "ProjectId", "PeriodFrom");
 
                     b.ToTable("Certificates", t =>
                         {

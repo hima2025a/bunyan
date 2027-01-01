@@ -9,6 +9,8 @@ public sealed record CertificateLineView(
 
 public sealed record CertificateSummary(
     Guid Id,
+    CertificateKind Kind,
+    string PayeeName,
     Guid ProjectId,
     string ProjectCode,
     string ProjectName,
@@ -26,6 +28,8 @@ public sealed record CertificateSummary(
 
 public sealed record CertificateDetail(
     Guid Id,
+    CertificateKind Kind,
+    string PayeeName,
     Guid ProjectId,
     string ProjectCode,
     string ProjectName,
@@ -46,6 +50,8 @@ public sealed record CertificateDetail(
 
 public sealed record CreateCertificateRequest(
     Guid ProjectId,
+    CertificateKind Kind,
+    string? PayeeName,
     DateOnly PeriodFrom,
     DateOnly PeriodTo,
     int RetentionBasisPoints,
@@ -54,6 +60,8 @@ public sealed record CreateCertificateRequest(
     IReadOnlyList<CertificateLineInput> Lines);
 
 public sealed record UpdateCertificateRequest(
+    CertificateKind Kind,
+    string? PayeeName,
     DateOnly PeriodFrom,
     DateOnly PeriodTo,
     int RetentionBasisPoints,
@@ -67,7 +75,7 @@ public sealed record UpdateCertificateRequest(
 /// </summary>
 public interface ICertificateService
 {
-    Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CertificateKind? kind = null, CancellationToken ct = default);
     Task<CertificateDetail> GetAsync(Guid certificateId, CancellationToken ct = default);
     Task<CertificateDetail> CreateAsync(CreateCertificateRequest request, CancellationToken ct = default);
     Task<CertificateDetail> UpdateAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default);

@@ -23,7 +23,7 @@ public sealed class CertificateTests
             new PostingService(db, new Authorizer(session), session, new AuditLogService(db, session, new Authorizer(session))));
 
     private static CreateCertificateRequest Request(Guid projectId, params CertificateLineInput[] lines) => new(
-        projectId, new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 500, 1000, "مستخلص يناير",
+        projectId, CertificateKind.Client, "", new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 500, 1000, "مستخلص يناير",
         lines.Length > 0
             ? lines
             : [new CertificateLineInput("أعمال خرسانة", "م3", 100, 1_000_00L), new CertificateLineInput("حديد", "طن", 10, 5_000_00L)]);
@@ -61,11 +61,11 @@ public sealed class CertificateTests
         Assert.Equal(BunyanError.InvalidRequest, overlapping.Error);
 
         var badPeriod = await Assert.ThrowsAsync<BunyanException>(() => service.CreateAsync(
-            new CreateCertificateRequest(projectId, new DateOnly(2027, 3, 31), new DateOnly(2027, 3, 1), 0, 0, null, [])));
+            new CreateCertificateRequest(projectId, CertificateKind.Client, "", new DateOnly(2027, 3, 31), new DateOnly(2027, 3, 1), 0, 0, null, [])));
         Assert.Equal(BunyanError.InvalidRequest, badPeriod.Error);
 
         var badPercent = await Assert.ThrowsAsync<BunyanException>(() => service.CreateAsync(
-            new CreateCertificateRequest(projectId, new DateOnly(2027, 4, 1), new DateOnly(2027, 4, 30), 8_000, 3_000, null, [])));
+            new CreateCertificateRequest(projectId, CertificateKind.Client, "", new DateOnly(2027, 4, 1), new DateOnly(2027, 4, 30), 8_000, 3_000, null, [])));
         Assert.Equal(BunyanError.InvalidRequest, badPercent.Error);
     }
 
@@ -83,7 +83,7 @@ public sealed class CertificateTests
         Assert.Equal(CertificateStatus.Approved, approved.Status);
 
         var editAfterApproval = await Assert.ThrowsAsync<BunyanException>(() => service.UpdateAsync(created.Id,
-            new UpdateCertificateRequest(new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 500, 1000, null, [])));
+            new UpdateCertificateRequest(CertificateKind.Client, "", new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 500, 1000, null, [])));
         Assert.Equal(BunyanError.CertificateNotEditable, editAfterApproval.Error);
 
         var approveAgain = await Assert.ThrowsAsync<BunyanException>(() => service.ApproveAsync(created.Id));
@@ -174,7 +174,7 @@ public sealed class CertificateTests
         var service = Service(t, db, session);
 
         var created = await service.CreateAsync(new CreateCertificateRequest(
-            projectId, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), 0, 0, null,
+            projectId, CertificateKind.Client, "", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 31), 0, 0, null,
             [new CertificateLineInput("أعمال", "م3", 1, 1_000_00L)]));
         await service.ApproveAsync(created.Id);
 

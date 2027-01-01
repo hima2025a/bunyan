@@ -16,11 +16,16 @@ public sealed class CertificateService(
     public const string RetentionAccountCode = "1230";
     public const string AdvanceAccountCode = "2130";
     public const string RevenueAccountCode = "4100";
+    // مستخلصات المقاولين الفرعيين والعمالة: تكلفة على المشروع، ومستحق للمقاول، ومحتجز نحتفظ به، ودفعة مقدمة نستردها.
+    public const string CostAccountCode = "5110";
+    public const string PayableAccountCode = "2110";
+    public const string PayableRetentionAccountCode = "2140";
+    public const string PayableAdvanceAccountCode = "1240";
 
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
 
-    public async Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CertificateSummary>> ListAsync(Guid? projectId = null, CertificateKind? kind = null, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ViewAccounting);
 
@@ -32,6 +37,8 @@ public sealed class CertificateService(
 
         if (projectId is { } id)
             query = query.Where(x => x.certificate.ProjectId == id);
+        if (kind is { } certificateKind)
+            query = query.Where(x => x.certificate.Kind == certificateKind);
 
         var rows = await query.ToListAsync(ct);
         var counts = await db.CertificateLines.AsNoTracking()
@@ -41,7 +48,7 @@ public sealed class CertificateService(
             .ToDictionaryAsync(x => x.CertificateId, x => x.Count, ct);
 
         return rows.Select(x => new CertificateSummary(
-            x.certificate.Id, x.certificate.ProjectId, x.project.Code, x.project.Name,
+            x.certificate.Id, x.certificate.Kind, x.certificate.PayeeName, x.certificate.ProjectId, x.project.Code, x.project.Name,
             x.certificate.Year, x.certificate.Number, x.certificate.PeriodFrom, x.certificate.PeriodTo,
             x.certificate.Status, x.certificate.GrossValue, x.certificate.RetentionValue,
             x.certificate.AdvanceValue, x.certificate.NetValue,
@@ -68,12 +75,14 @@ public sealed class CertificateService(
             throw new BunyanException(BunyanError.ProjectClosed, "المشروع مغلق، لا يُصدر له مستخلص.");
 
         var lines = BuildLines(request.Lines);
+        var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
-            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines);
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName);
         if (problems.Count > 0)
             throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
 
         if (await db.Certificates.AnyAsync(c => c.CompanyId == CompanyId && c.ProjectId == project.Id
+                && c.Kind == request.Kind && c.PayeeName == payeeName
                 && c.Status != CertificateStatus.Cancelled
                 && c.PeriodFrom <= request.PeriodTo && request.PeriodFrom <= c.PeriodTo, ct))
             throw new BunyanException(BunyanError.InvalidRequest, "توجد فترة مستخلص متداخلة لنفس المشروع.");
@@ -87,6 +96,8 @@ public sealed class CertificateService(
         {
             CompanyId = CompanyId,
             ProjectId = project.Id,
+            Kind = request.Kind,
+            PayeeName = payeeName,
             Year = year,
             Number = number + 1,
             PeriodFrom = request.PeriodFrom,
@@ -117,8 +128,9 @@ public sealed class CertificateService(
             throw new BunyanException(BunyanError.CertificateNotEditable, "المستخلص ليس مسودة، لا يُعدّل.");
 
         var lines = BuildLines(request.Lines);
+        var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
-            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines);
+            request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName);
         if (problems.Count > 0)
             throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
 
@@ -174,22 +186,11 @@ public sealed class CertificateService(
 
         var accounts = await EnsureAccountsAsync(ct);
         var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == certificate.ProjectId, ct);
-
-        var lines = new List<JournalLine>
-        {
-            new() { CompanyId = CompanyId, AccountId = accounts.Receivable, ProjectId = certificate.ProjectId, Debit = certificate.NetValue },
-        };
-
-        if (certificate.RetentionValue > 0)
-            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Retention, ProjectId = certificate.ProjectId, Debit = certificate.RetentionValue });
-
-        if (certificate.AdvanceValue > 0)
-            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Advance, ProjectId = certificate.ProjectId, Debit = certificate.AdvanceValue });
-
-        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Revenue, ProjectId = certificate.ProjectId, Credit = certificate.GrossValue });
+        var lines = BuildPostingLines(certificate, accounts);
 
         var document = await posting.PostAsync(new PostingRequest(
-            CompanyId, "CERT", certificate.PeriodTo, operationId, certificate.ProjectId, lines), ct);
+            CompanyId, certificate.Kind == CertificateKind.Client ? "CERT" : "SUBCERT",
+            certificate.PeriodTo, operationId, certificate.ProjectId, lines), ct);
 
         certificate.Status = CertificateStatus.Posted;
         certificate.DocumentId = document.Id;
@@ -233,9 +234,45 @@ public sealed class CertificateService(
         certificate.NetValue = net;
     }
 
-    private async Task<(Guid Receivable, Guid Retention, Guid Advance, Guid Revenue)> EnsureAccountsAsync(CancellationToken ct)
+    /// <summary>
+    /// مستخلص العميل: مدينون بالصافي + محتجز لدى العميل + استرداد دفعة مقدمة = إيرادات بالإجمالي.
+    /// مستخلص المقاول/العمالة: تكلفة على المشروع بالإجمالي = مستحق للمقاول بالصافي + محتجز نحتفظ به + استرداد دفعة مقدمة دفعناها.
+    /// </summary>
+    private List<JournalLine> BuildPostingLines(Certificate certificate, AccountSet accounts)
     {
-        var codes = new[] { ReceivableAccountCode, RetentionAccountCode, AdvanceAccountCode, RevenueAccountCode };
+        var lines = new List<JournalLine>();
+
+        if (certificate.Kind == CertificateKind.Client)
+        {
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Receivable, ProjectId = certificate.ProjectId, Debit = certificate.NetValue });
+            if (certificate.RetentionValue > 0)
+                lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Retention, ProjectId = certificate.ProjectId, Debit = certificate.RetentionValue });
+            if (certificate.AdvanceValue > 0)
+                lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Advance, ProjectId = certificate.ProjectId, Debit = certificate.AdvanceValue });
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Revenue, ProjectId = certificate.ProjectId, Credit = certificate.GrossValue });
+            return lines;
+        }
+
+        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Cost, ProjectId = certificate.ProjectId, Debit = certificate.GrossValue });
+        lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = certificate.ProjectId, Credit = certificate.NetValue });
+        if (certificate.RetentionValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.PayableRetention, ProjectId = certificate.ProjectId, Credit = certificate.RetentionValue });
+        if (certificate.AdvanceValue > 0)
+            lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.PayableAdvance, ProjectId = certificate.ProjectId, Credit = certificate.AdvanceValue });
+        return lines;
+    }
+
+    private sealed record AccountSet(
+        Guid Receivable, Guid Retention, Guid Advance, Guid Revenue,
+        Guid Cost, Guid Payable, Guid PayableRetention, Guid PayableAdvance);
+
+    private async Task<AccountSet> EnsureAccountsAsync(CancellationToken ct)
+    {
+        var codes = new[]
+        {
+            ReceivableAccountCode, RetentionAccountCode, AdvanceAccountCode, RevenueAccountCode,
+            CostAccountCode, PayableAccountCode, PayableRetentionAccountCode, PayableAdvanceAccountCode,
+        };
         var existing = await db.Accounts
             .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
             .ToDictionaryAsync(a => a.Code, a => a.Id, ct);
@@ -247,6 +284,10 @@ public sealed class CertificateService(
                      (RetentionAccountCode, "محتجز لدى العملاء"),
                      (AdvanceAccountCode, "دفعات مقدمة من العملاء"),
                      (RevenueAccountCode, "إيرادات"),
+                     (CostAccountCode, "تكلفة المشروعات"),
+                     (PayableAccountCode, "دائنون"),
+                     (PayableRetentionAccountCode, "محتجز مستحق للمقاولين"),
+                     (PayableAdvanceAccountCode, "دفعات مقدمة للمقاولين"),
                  })
         {
             if (!existing.ContainsKey(code))
@@ -261,12 +302,15 @@ public sealed class CertificateService(
                 existing[account.Code] = account.Id;
         }
 
-        return (existing[ReceivableAccountCode], existing[RetentionAccountCode],
-            existing[AdvanceAccountCode], existing[RevenueAccountCode]);
+        return new AccountSet(
+            existing[ReceivableAccountCode], existing[RetentionAccountCode],
+            existing[AdvanceAccountCode], existing[RevenueAccountCode],
+            existing[CostAccountCode], existing[PayableAccountCode],
+            existing[PayableRetentionAccountCode], existing[PayableAdvanceAccountCode]);
     }
 
     private static CertificateDetail ToDetail(Certificate certificate, Project project) => new(
-        certificate.Id, certificate.ProjectId, project.Code, project.Name,
+        certificate.Id, certificate.Kind, certificate.PayeeName, certificate.ProjectId, project.Code, project.Name,
         certificate.Year, certificate.Number, certificate.PeriodFrom, certificate.PeriodTo,
         certificate.Status, certificate.RetentionBasisPoints, certificate.AdvanceBasisPoints,
         certificate.GrossValue, certificate.RetentionValue, certificate.AdvanceValue, certificate.NetValue,

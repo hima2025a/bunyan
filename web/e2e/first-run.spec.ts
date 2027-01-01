@@ -59,6 +59,23 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-post-2027-1').click();
   await expect(row).toContainText('مُرحَّل');
 
+  // 3.6) مستخلص مقاول فرعي على نفس المشروع ونفس الفترة: لا يتعارض مع مستخلص العميل
+  await page.getByTestId('certificate-kind').selectOption('1');
+  await page.getByTestId('certificate-payee').fill('مقاول النجارة');
+  await page.getByTestId('line-description-0').fill('أعمال نجارة');
+  await page.getByTestId('line-quantity-0').fill('200');
+  await page.getByTestId('line-price-0').fill('50000');
+  await page.getByTestId('certificate-create').click();
+
+  const subcontractor = page.getByTestId('certificate-2027-2');
+  await expect(subcontractor).toBeVisible();
+  await expect(subcontractor).toContainText('مستخلص مقاول فرعي');
+  await expect(subcontractor).toContainText('مقاول النجارة');
+
+  await page.getByTestId('certificate-approve-2027-2').click();
+  await page.getByTestId('certificate-post-2027-2').click();
+  await expect(subcontractor).toContainText('مُرحَّل');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

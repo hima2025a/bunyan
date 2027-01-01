@@ -1,5 +1,8 @@
 namespace Bunyan.Domain;
 
+/// <summary>نوع المستخلص: للعميل (إيراد)، أو لمقاول فرعي/عمالة (تكلفة).</summary>
+public enum CertificateKind { Client = 0, Subcontractor = 1, Labour = 2 }
+
 /// <summary>حالة المستخلص: مسودة ← معتمد ← مُرحَّل، أو ملغى.</summary>
 public enum CertificateStatus { Draft = 0, Approved = 1, Posted = 2, Cancelled = 3 }
 
@@ -10,6 +13,9 @@ public enum CertificateStatus { Draft = 0, Approved = 1, Posted = 2, Cancelled =
 public sealed class Certificate : Entity
 {
     public Guid ProjectId { get; set; }
+    /// <summary>للمستخلصات غير العميل: اسم المقاول الفرعي أو جهة العمالة.</summary>
+    public string PayeeName { get; set; } = "";
+    public CertificateKind Kind { get; set; } = CertificateKind.Client;
     public int Year { get; set; }
     public long Number { get; set; }
     public DateOnly PeriodFrom { get; set; }
@@ -58,12 +64,15 @@ public static class CertificateRules
 
     /// <summary>يعيد قائمة المشاكل؛ فارغة معناها أن المدخلات صالحة.</summary>
     public static IReadOnlyList<string> Check(DateOnly periodFrom, DateOnly periodTo,
-        int retentionBasisPoints, int advanceBasisPoints, IEnumerable<CertificateLine> lines)
+        int retentionBasisPoints, int advanceBasisPoints, IEnumerable<CertificateLine> lines,
+        CertificateKind kind = CertificateKind.Client, string? payeeName = null)
     {
         var problems = new List<string>();
 
         if (periodTo < periodFrom)
             problems.Add("نهاية فترة المستخلص قبل بدايتها.");
+        if (string.IsNullOrWhiteSpace(payeeName) && kind != CertificateKind.Client)
+            problems.Add("اسم المقاول الفرعي أو جهة العمالة مطلوب.");
         if (retentionBasisPoints is < 0 or > FullPercent)
             problems.Add("نسبة المحتجز يجب أن تكون بين ٠٪ و١٠٠٪.");
         if (advanceBasisPoints is < 0 or > FullPercent)

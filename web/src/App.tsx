@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, statusName, certificateStatusName,
+  api, ApiError, P, statusName, certificateStatusName, certificateKindName,
   type AuditEntry, type Certificate, type CertificateLineInput, type Me, type Permission,
   type Project, type RoleSummary, type UserSummary,
 } from './api';
@@ -509,7 +509,8 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
   const [projects, setProjects] = useState<Project[]>([]);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
-    projectId: '', periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10',
+    projectId: '', kind: '0', payeeName: '',
+    periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10',
   });
   const [lines, setLines] = useState<CertificateLineInput[]>([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
 
@@ -536,6 +537,8 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
     try {
       await api.createCertificate({
         projectId: form.projectId,
+        kind: Number(form.kind),
+        payeeName: form.kind === '0' ? '' : form.payeeName,
         periodFrom: form.periodFrom,
         periodTo: form.periodTo,
         retentionBasisPoints: Math.round(Number(form.retentionPercent) * 100),
@@ -568,11 +571,13 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
 
       <table data-testid="certificates-table">
         <thead>
-          <tr><th>المشروع</th><th>الرقم</th><th>الفترة</th><th>قيمة الأعمال</th><th>المحتجز</th><th>الدفعة المقدمة</th><th>الصافي</th><th>الحالة</th><th /></tr>
+          <tr><th>النوع</th><th>الجهة</th><th>المشروع</th><th>الرقم</th><th>الفترة</th><th>قيمة الأعمال</th><th>المحتجز</th><th>الدفعة المقدمة</th><th>الصافي</th><th>الحالة</th><th /></tr>
         </thead>
         <tbody>
           {certificates.map((certificate) => (
             <tr key={certificate.id} data-testid={`certificate-${certificate.year}-${certificate.number}`}>
+              <td>{certificateKindName(certificate.kind)}</td>
+              <td>{certificate.kind === 0 ? certificate.projectName : certificate.payeeName}</td>
               <td>{certificate.projectCode}</td>
               <td>{certificate.year}/{certificate.number}</td>
               <td>{certificate.periodFrom} ← {certificate.periodTo}</td>
@@ -591,13 +596,27 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
               </td>
             </tr>
           ))}
-          {certificates.length === 0 && <tr><td colSpan={9} className="muted">لا مستخلصات بعد.</td></tr>}
+          {certificates.length === 0 && <tr><td colSpan={11} className="muted">لا مستخلصات بعد.</td></tr>}
         </tbody>
       </table>
 
       {canManage && (
         <form className="card inline" onSubmit={create} data-testid="certificate-form">
           <h3>مستخلص جديد</h3>
+          <div className="row">
+            <label>نوع المستخلص
+              <select data-testid="certificate-kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+                <option value="0">مستخلص عميل</option>
+                <option value="1">مستخلص مقاول فرعي</option>
+                <option value="2">مستخلص عمالة</option>
+              </select>
+            </label>
+            {form.kind !== '0' && (
+              <label>اسم المقاول / جهة العمالة
+                <input data-testid="certificate-payee" value={form.payeeName} onChange={(e) => setForm({ ...form, payeeName: e.target.value })} />
+              </label>
+            )}
+          </div>
           <div className="row">
             <label>المشروع
               <select data-testid="certificate-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>

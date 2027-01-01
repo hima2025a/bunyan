@@ -198,6 +198,9 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.Property<long>("GrossValue")
                         .HasColumnType("bigint");
 
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
                     b.Property<long>("NetValue")
                         .HasColumnType("bigint");
 
@@ -207,6 +210,11 @@ namespace Bunyan.Migrations.Postgres.Migrations
 
                     b.Property<long>("Number")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("PayeeName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
 
                     b.Property<DateOnly>("PeriodFrom")
                         .HasColumnType("date");
@@ -239,6 +247,8 @@ namespace Bunyan.Migrations.Postgres.Migrations
 
                     b.HasIndex("CompanyId", "Year", "Number")
                         .IsUnique();
+
+                    b.HasIndex("CompanyId", "Kind", "ProjectId", "PeriodFrom");
 
                     b.ToTable("Certificates", t =>
                         {
