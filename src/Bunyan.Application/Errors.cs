@@ -19,6 +19,7 @@ public enum BunyanError
     SetupAlreadyComplete,
     WeakPassword,
     UserNameTaken,
+    ProjectClosed,
 }
 
 public sealed class BunyanException(BunyanError error, string message) : Exception(message)

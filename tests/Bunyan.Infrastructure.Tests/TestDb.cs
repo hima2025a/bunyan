@@ -144,6 +144,9 @@ public sealed class TestDb : IAsyncDisposable
     public static RoleManagementService Roles(BunyanDbContext db, IUserContext session) =>
         new(db, new Authorizer(session), session, new AuditLogService(db, session, new Authorizer(session)));
 
+    public static ProjectService Projects(BunyanDbContext db, IUserContext session) =>
+        new(db, new Authorizer(session), session, new AuditLogService(db, session, new Authorizer(session)));
+
     public async Task<Document> PostAsync(PostingRequest request)
     {
         await using var db = NewContext();

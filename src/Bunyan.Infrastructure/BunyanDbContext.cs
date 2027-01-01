@@ -37,6 +37,11 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
         {
             Tenant(e);
             e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.ClientName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.ContractNumber).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(512);
         });
 
         model.Entity<Account>(e =>

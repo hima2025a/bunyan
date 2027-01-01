@@ -28,10 +28,47 @@ public sealed class Company
     // ويرفضها SetupService قبل ذلك. لا عمود إضافي هنا.
 }
 
+public enum ProjectStatus { Planned = 0, Running = 1, Suspended = 2, Closed = 3 }
+
+/// <summary>
+/// المشروع هو محور النظام: المستندات والمصروفات والقيود والمستخلصات كلها تتبعه.
+/// </summary>
 public sealed class Project : Entity
 {
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string ClientName { get; set; } = "";
+    public string ContractNumber { get; set; } = "";
+    public DateOnly? ContractDate { get; set; }
+    /// <summary>قيمة العقد بالوحدة الصغرى للعملة.</summary>
+    public long ContractValue { get; set; }
+    public DateOnly? StartDate { get; set; }
+    public DateOnly? PlannedEndDate { get; set; }
+    public ProjectStatus Status { get; set; } = ProjectStatus.Planned;
+    public string? Notes { get; set; }
+}
+
+public static class ProjectRules
+{
+    /// <summary>يعيد قائمة المشاكل؛ فارغة معناها المشروع صالح.</summary>
+    public static IReadOnlyList<string> Check(string? code, string? name, long contractValue,
+        DateOnly? startDate, DateOnly? plannedEndDate)
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(code)) problems.Add("كود المشروع مطلوب.");
+        if (string.IsNullOrWhiteSpace(name)) problems.Add("اسم المشروع مطلوب.");
+        if (contractValue < 0) problems.Add("قيمة العقد لا تكون سالبة.");
+        if (startDate is { } start && plannedEndDate is { } end && end < start)
+            problems.Add("تاريخ الانتهاء المخطط قبل تاريخ البداية.");
+        return problems;
+    }
+
+    /// <summary>حالات مسموحة فقط: مشروع مغلق لا يعود قيد التنفيذ.</summary>
+    public static bool CanMove(ProjectStatus from, ProjectStatus to) => from switch
+    {
+        ProjectStatus.Closed => false,
+        _ => from != to,
+    };
 }
 
 public sealed class Account : Entity

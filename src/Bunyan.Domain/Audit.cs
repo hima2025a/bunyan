@@ -18,6 +18,9 @@ public enum AuditAction
     RoleDeleted = 12,
     DocumentPosted = 13,
     DocumentCancelled = 14,
+    ProjectCreated = 15,
+    ProjectUpdated = 16,
+    ProjectStatusChanged = 17,
 }
 
 /// <summary>
