@@ -26,6 +26,7 @@ builder.Services.AddScoped<IRoleManagementService, RoleManagementService>();
 builder.Services.AddScoped<IAuditLog, AuditLogService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ICertificateService, CertificateService>();
+builder.Services.AddScoped<IFinanceMovementService, FinanceMovementService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -202,6 +203,16 @@ app.MapPost("/api/certificates/{id:guid}/approve", (Guid id, ICertificateService
 
 app.MapPost("/api/certificates/{id:guid}/post", (Guid id, Guid? operationId, ICertificateService certificates, CancellationToken ct) =>
     Guard(async () => Results.Ok(await certificates.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- الدفعات المقدمة والمحتجزات ----------
+app.MapGet("/api/movements", (Guid? projectId, MovementType? type, IFinanceMovementService movements, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await movements.ListAsync(projectId, type, ct))));
+
+app.MapGet("/api/movements/balances", (Guid? projectId, IFinanceMovementService movements, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await movements.BalancesAsync(projectId, ct))));
+
+app.MapPost("/api/movements", (CreateMovementRequest request, Guid? operationId, IFinanceMovementService movements, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await movements.CreateAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

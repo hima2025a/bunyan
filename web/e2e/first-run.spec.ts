@@ -76,6 +76,15 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-post-2027-2').click();
   await expect(subcontractor).toContainText('مُرحَّل');
 
+  // 3.7) دفعة مقدمة لمقاول ثم رصيدها
+  await page.getByTestId('nav-movements').click();
+  await page.getByTestId('movement-type').selectOption('1');
+  await page.getByTestId('movement-party').fill('مقاول النجارة');
+  await page.getByTestId('movement-amount').fill('10000000');
+  await page.getByTestId('movement-create').click();
+  await expect(page.getByTestId('movements-table')).toContainText('دفعة مقدمة لمقاول');
+  await expect(page.getByTestId('balances-table')).toContainText('مقاول النجارة');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, statusName, certificateStatusName, certificateKindName,
-  type AuditEntry, type Certificate, type CertificateLineInput, type Me, type Permission,
-  type Project, type RoleSummary, type UserSummary,
+  api, ApiError, P, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES,
+  type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
+  type MovementBalance, type Permission, type Project, type RoleSummary, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -153,6 +153,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
   const tabs: { id: Screen; label: string; permission: Permission }[] = [
     { id: 'projects', label: 'المشروعات', permission: P.ViewAccounting },
     { id: 'certificates', label: 'المستخلصات', permission: P.ViewAccounting },
+    { id: 'movements', label: 'الدفعات والمحتجزات', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
@@ -190,6 +191,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'certificates' && (
           <CertificatesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />
         )}
+        {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
@@ -643,6 +645,114 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
             <button type="button" onClick={() => setLines([...lines, { description: '', unit: 'م3', quantity: 0, unitPrice: 0 }])}>بند إضافي</button>
             <button type="submit" data-testid="certificate-create">إنشاء المستخلص</button>
           </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function MovementsScreen({ canPost }: { canPost: boolean }) {
+  const [movements, setMovements] = useState<FinanceMovement[]>([]);
+  const [balances, setBalances] = useState<MovementBalance[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ projectId: '', type: '0', partyName: '', movementDate: '2027-01-15', amount: '' });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextMovements, nextBalances, nextProjects] = await Promise.all([
+        api.movements(), api.movementBalances(), api.projects(),
+      ]);
+      setMovements(nextMovements);
+      setBalances(nextBalances);
+      setProjects(nextProjects);
+      setForm((current) => ({ ...current, projectId: current.projectId || (nextProjects[0]?.id ?? '') }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createMovement({
+        projectId: form.projectId,
+        type: Number(form.type),
+        partyName: form.partyName,
+        movementDate: form.movementDate,
+        amount: Number(form.amount),
+        notes: null,
+      });
+      setForm({ ...form, partyName: '', amount: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>الدفعات المقدمة والمحتجزات</h2>
+      <p className="muted">كل حركة تُرحَّل فورًا بقيد: ما ورد من العميل يزيد النقدية والتزامًا، وما دُفع للمقاول ينقصها ويحرّك أصلًا.</p>
+      {error && <p className="error" data-testid="movements-error">{error}</p>}
+
+      <table data-testid="movements-table">
+        <thead><tr><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>المشروع</th><th>المبلغ</th></tr></thead>
+        <tbody>
+          {movements.map((movement) => (
+            <tr key={movement.id}>
+              <td>{movement.movementDate}</td>
+              <td>{MOVEMENT_NAMES[movement.type]}</td>
+              <td>{movement.partyName}</td>
+              <td>{movement.projectCode}</td>
+              <td>{movement.amount.toLocaleString('ar-EG')}</td>
+            </tr>
+          ))}
+          {movements.length === 0 && <tr><td colSpan={5} className="muted">لا حركات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>الأرصدة</h3>
+      <table data-testid="balances-table">
+        <thead><tr><th>المشروع</th><th>الجهة</th><th>النوع</th><th>الإجمالي</th><th>عدد الحركات</th></tr></thead>
+        <tbody>
+          {balances.map((balance, index) => (
+            <tr key={index}>
+              <td>{balance.projectCode}</td>
+              <td>{balance.partyName}</td>
+              <td>{MOVEMENT_NAMES[balance.type]}</td>
+              <td>{balance.total.toLocaleString('ar-EG')}</td>
+              <td>{balance.count}</td>
+            </tr>
+          ))}
+          {balances.length === 0 && <tr><td colSpan={5} className="muted">لا أرصدة بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canPost && (
+        <form className="card inline" onSubmit={create} data-testid="movement-form">
+          <h3>حركة جديدة</h3>
+          <div className="row">
+            <label>المشروع
+              <select data-testid="movement-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+              </select>
+            </label>
+            <label>النوع
+              <select data-testid="movement-type" value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                {MOVEMENT_NAMES.map((name, index) => <option key={index} value={String(index)}>{name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="row">
+            <label>الجهة<input data-testid="movement-party" value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} required /></label>
+            <label>المبلغ<input data-testid="movement-amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></label>
+          </div>
+          <label>التاريخ<input data-testid="movement-date" value={form.movementDate} onChange={(e) => setForm({ ...form, movementDate: e.target.value })} /></label>
+          <button type="submit" data-testid="movement-create">تسجيل الحركة</button>
         </form>
       )}
     </section>

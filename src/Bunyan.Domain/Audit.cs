@@ -25,6 +25,7 @@ public enum AuditAction
     CertificateUpdated = 19,
     CertificateApproved = 20,
     CertificatePosted = 21,
+    MovementCreated = 22,
 }
 
 /// <summary>

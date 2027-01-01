@@ -25,6 +25,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Certificate> Certificates => Set<Certificate>();
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
+    public DbSet<FinanceMovement> FinanceMovements => Set<FinanceMovement>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -67,6 +68,21 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<FinanceMovement>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.DocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.PartyName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.ProjectId, x.MovementDate });
+            e.ToTable(t => t.HasCheckConstraint("CK_FinanceMovements_Amount", "\"Amount\" > 0"));
         });
 
         model.Entity<Certificate>(e =>

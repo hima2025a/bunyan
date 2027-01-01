@@ -52,6 +52,26 @@ export function certificateStatusName(status: number): string {
   return CERTIFICATE_STATUS[status] ?? String(status);
 }
 
+export type MovementType = 0 | 1 | 2 | 3;
+
+export const MOVEMENT_NAMES = [
+  'دفعة مقدمة من العميل',
+  'دفعة مقدمة لمقاول',
+  'محتجز محصّل من العميل',
+  'محتجز مردود لمقاول',
+];
+
+export type FinanceMovement = {
+  id: string; projectId: string; projectCode: string; projectName: string;
+  type: MovementType; partyName: string; movementDate: string; amount: number;
+  notes: string | null; documentId: string;
+};
+
+export type MovementBalance = {
+  projectId: string; projectCode: string; partyName: string; type: MovementType;
+  total: number; count: number;
+};
+
 export type Project = {
   id: string; code: string; name: string; clientName: string; contractNumber: string;
   contractValue: number; status: number; startDate: string | null; plannedEndDate: string | null;
@@ -137,6 +157,11 @@ export const api = {
     request<CertificateDetail>(`/api/certificates/${id}/approve`, { method: 'POST' }),
   postCertificate: (id: string) =>
     request<CertificateDetail>(`/api/certificates/${id}/post`, { method: 'POST' }),
+
+  movements: () => request<FinanceMovement[]>('/api/movements'),
+  movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
+  createMovement: (body: unknown) =>
+    request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
 
   projects: () => request<Project[]>('/api/projects'),
   createProject: (body: unknown) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
