@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, CHEQUE_KINDS, CHEQUE_STATUS, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type Cheque, type ChequeTotal, type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
   type PayrollRun,
   type PayeeBalance, type Payment, type RoleSummary,
   type StoreDocument, type StoreItem,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -165,6 +165,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'expenses', label: 'المصروفات والنثريات', permission: P.ViewAccounting },
     { id: 'equipment', label: 'المعدات والآليات', permission: P.ViewAccounting },
     { id: 'payroll', label: 'الرواتب والعمالة', permission: P.ViewAccounting },
+    { id: 'cheques', label: 'الشيكات والبنوك', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -210,6 +211,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'expenses' && <ExpensesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'equipment' && <EquipmentScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'payroll' && <PayrollScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
+        {screen === 'cheques' && <ChequesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -1633,6 +1635,129 @@ function PayrollScreen({ canManage, canPost }: { canManage: boolean; canPost: bo
             <button type="submit" data-testid="payroll-create">إنشاء المسير</button>
           </form>
         </>
+      )}
+    </section>
+  );
+}
+
+function ChequesScreen({ canPost }: { canPost: boolean }) {
+  const [cheques, setCheques] = useState<Cheque[]>([]);
+  const [totals, setTotals] = useState<ChequeTotal[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    kind: '0', partyName: '', chequeNumber: '', bankName: '', dueDate: '2027-02-15', amount: '',
+  });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextCheques, nextTotals] = await Promise.all([api.cheques(), api.chequeTotals()]);
+      setCheques(nextCheques);
+      setTotals(nextTotals);
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function register(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.registerCheque({
+        kind: Number(form.kind), partyName: form.partyName, chequeNumber: form.chequeNumber,
+        bankName: form.bankName, dueDate: form.dueDate, amount: toMinor(form.amount),
+        projectId: null, notes: null,
+      });
+      setForm({ ...form, partyName: '', chequeNumber: '', amount: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function settle(action: 'collect' | 'bounce' | 'cancel', id: string) {
+    try {
+      if (action === 'collect') await api.collectCheque(id);
+      else if (action === 'bounce') await api.bounceCheque(id);
+      else await api.cancelCheque(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>الشيكات والبنوك</h2>
+      <p className="muted">تسجيل الشيك قيد أول (برسم التحصيل أو شيكات صادرة)، والتحصيل أو الإرجاع قيد ثانٍ على البنك.</p>
+      {error && <p className="error" data-testid="cheques-error">{error}</p>}
+
+      <table data-testid="cheques-table">
+        <thead><tr><th>النوع</th><th>الرقم</th><th>الجهة</th><th>البنك</th><th>الاستحقاق</th><th>المبلغ</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {cheques.map((cheque) => (
+            <tr key={cheque.id} data-testid={`cheque-${cheque.chequeNumber}`}>
+              <td>{CHEQUE_KINDS[cheque.kind]}</td>
+              <td>{cheque.chequeNumber}</td>
+              <td>{cheque.partyName}</td>
+              <td>{cheque.bankName}</td>
+              <td>{cheque.dueDate}</td>
+              <td>{money(cheque.amount)}</td>
+              <td>{CHEQUE_STATUS[cheque.status]}</td>
+              <td className="actions">
+                {canPost && cheque.status === 0 && (
+                  <>
+                    <button onClick={() => settle('collect', cheque.id)}>تحصيل/دفع</button>
+                    <button onClick={() => settle('bounce', cheque.id)}>إرجاع</button>
+                    <button onClick={() => settle('cancel', cheque.id)}>إلغاء</button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+          {cheques.length === 0 && <tr><td colSpan={8} className="muted">لا شيكات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>الإجماليات</h3>
+      <table data-testid="cheques-totals-table">
+        <thead><tr><th>النوع</th><th>الحالة</th><th>الإجمالي</th><th>العدد</th></tr></thead>
+        <tbody>
+          {totals.map((total, index) => (
+            <tr key={index}>
+              <td>{CHEQUE_KINDS[total.kind]}</td>
+              <td>{CHEQUE_STATUS[total.status]}</td>
+              <td>{money(total.total)}</td>
+              <td>{total.count}</td>
+            </tr>
+          ))}
+          {totals.length === 0 && <tr><td colSpan={4} className="muted">لا إجماليات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canPost && (
+        <form className="card inline" onSubmit={register} data-testid="cheque-form">
+          <h3>شيك جديد</h3>
+          <div className="row">
+            <label>النوع
+              <select data-testid="cheque-kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+                <option value="0">شيك وارد</option>
+                <option value="1">شيك صادر</option>
+              </select>
+            </label>
+            <label>الجهة<input data-testid="cheque-party" value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} required /></label>
+          </div>
+          <div className="row">
+            <label>رقم الشيك<input data-testid="cheque-number" value={form.chequeNumber} onChange={(e) => setForm({ ...form, chequeNumber: e.target.value })} required /></label>
+            <label>البنك<input data-testid="cheque-bank" value={form.bankName} onChange={(e) => setForm({ ...form, bankName: e.target.value })} required /></label>
+          </div>
+          <div className="row">
+            <label>المبلغ<input data-testid="cheque-amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></label>
+            <label>تاريخ الاستحقاق<input data-testid="cheque-due" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} /></label>
+          </div>
+          <button type="submit" data-testid="cheque-create">تسجيل الشيك</button>
+        </form>
       )}
     </section>
   );

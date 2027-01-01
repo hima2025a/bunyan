@@ -34,6 +34,7 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IExpenseService, ExpenseService>();
 builder.Services.AddScoped<IEquipmentService, EquipmentService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
+builder.Services.AddScoped<IChequeService, ChequeService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -317,6 +318,25 @@ app.MapPost("/api/payroll", (CreatePayrollRequest request, IPayrollService payro
 
 app.MapPost("/api/payroll/{id:guid}/post", (Guid id, Guid? operationId, IPayrollService payroll, CancellationToken ct) =>
     Guard(async () => Results.Ok(await payroll.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- الشيكات ----------
+app.MapGet("/api/cheques", (ChequeKind? kind, ChequeStatus? status, IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.ListAsync(kind, status, ct))));
+
+app.MapGet("/api/cheques/totals", (IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.TotalsAsync(ct))));
+
+app.MapPost("/api/cheques", (RegisterChequeRequest request, Guid? operationId, IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.RegisterAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
+
+app.MapPost("/api/cheques/{id:guid}/collect", (Guid id, Guid? operationId, IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.CollectAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+app.MapPost("/api/cheques/{id:guid}/bounce", (Guid id, Guid? operationId, IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.BounceAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+app.MapPost("/api/cheques/{id:guid}/cancel", (Guid id, Guid? operationId, IChequeService cheques, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cheques.CancelAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

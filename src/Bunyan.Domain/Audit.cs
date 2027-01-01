@@ -39,6 +39,8 @@ public enum AuditAction
     EmployeeCreated = 33,
     PayrollRunCreated = 34,
     PayrollRunPosted = 35,
+    ChequeRegistered = 36,
+    ChequeSettled = 37,
 }
 
 /// <summary>

@@ -192,6 +192,20 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await payrollRow.getByRole('button', { name: 'ترحيل' }).click();
   await expect(payrollRow).toContainText('مُرحَّل');
 
+  // 3.15) الشيكات: شيك وارد ثم تحصيله
+  await page.getByTestId('nav-cheques').click();
+  await page.getByTestId('cheque-party').fill('شركة النيل');
+  await page.getByTestId('cheque-number').fill('CHQ-1001');
+  await page.getByTestId('cheque-bank').fill('البنك الأهلي');
+  await page.getByTestId('cheque-amount').fill('20000');
+  await page.getByTestId('cheque-create').click();
+
+  const chequeRow = page.getByTestId('cheque-CHQ-1001');
+  await expect(chequeRow).toBeVisible();
+  await expect(chequeRow).toContainText('في المحفظة');
+  await chequeRow.getByRole('button', { name: 'تحصيل/دفع' }).click();
+  await expect(chequeRow).toContainText('محصَّل/مدفوع');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

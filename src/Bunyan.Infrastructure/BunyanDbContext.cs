@@ -39,6 +39,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<PayrollRun> PayrollRuns => Set<PayrollRun>();
     public DbSet<PayrollLine> PayrollLines => Set<PayrollLine>();
+    public DbSet<Cheque> Cheques => Set<Cheque>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -81,6 +82,26 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Cheque>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.RegisterDocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.SettleDocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.PartyName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.ChequeNumber).HasMaxLength(64).IsRequired();
+            e.Property(x => x.BankName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.DueDate });
+            e.ToTable(t => t.HasCheckConstraint("CK_Cheques_Amount", "\"Amount\" > 0"));
         });
 
         model.Entity<Employee>(e =>

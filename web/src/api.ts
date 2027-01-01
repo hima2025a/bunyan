@@ -76,6 +76,17 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Cheque = {
+  id: string; kind: number; status: number; partyName: string; chequeNumber: string; bankName: string;
+  dueDate: string; amount: number; projectId: string | null; projectCode: string | null;
+  registerDocumentId: string; settleDocumentId: string | null;
+};
+
+export type ChequeTotal = { kind: number; status: number; total: number; count: number };
+
+export const CHEQUE_KINDS = ['شيك وارد', 'شيك صادر'];
+export const CHEQUE_STATUS = ['في المحفظة', 'محصَّل/مدفوع', 'مرتجع', 'ملغى'];
+
 export type Employee = { id: string; code: string; name: string; job: string; monthlySalary: number; isActive: boolean };
 
 export type PayrollRun = {
@@ -232,6 +243,13 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  cheques: () => request<Cheque[]>('/api/cheques'),
+  chequeTotals: () => request<ChequeTotal[]>('/api/cheques/totals'),
+  registerCheque: (body: unknown) => request<Cheque>('/api/cheques', { method: 'POST', body: JSON.stringify(body) }),
+  collectCheque: (id: string) => request<Cheque>(`/api/cheques/${id}/collect`, { method: 'POST' }),
+  bounceCheque: (id: string) => request<Cheque>(`/api/cheques/${id}/bounce`, { method: 'POST' }),
+  cancelCheque: (id: string) => request<Cheque>(`/api/cheques/${id}/cancel`, { method: 'POST' }),
 
   employees: () => request<Employee[]>('/api/employees'),
   createEmployee: (body: unknown) => request<Employee>('/api/employees', { method: 'POST', body: JSON.stringify(body) }),
