@@ -1,0 +1,38 @@
+namespace Bunyan.Domain;
+
+/// <summary>أنواع الأحداث التي تُسجَّل في سجل التدقيق.</summary>
+public enum AuditAction
+{
+    SetupCompleted = 0,
+    SignedIn = 1,
+    SignInFailed = 2,
+    SignedOut = 3,
+    PasswordChanged = 4,
+    PasswordReset = 5,
+    UserCreated = 6,
+    UserActivated = 7,
+    UserDeactivated = 8,
+    UserRoleChanged = 9,
+    RoleCreated = 10,
+    RoleUpdated = 11,
+    RoleDeleted = 12,
+    DocumentPosted = 13,
+    DocumentCancelled = 14,
+}
+
+/// <summary>
+/// سجل تدقيق إضافي فقط: لا تعديل ولا حذف من التطبيق، والقاعدة تمنعهما بالـTriggers.
+/// يحتفظ باسم المستخدم وقت الحدث، فلا يتغيّر السجل لو غيّر المستخدم اسمه أو حُذف.
+/// </summary>
+public sealed class AuditEntry
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid? CompanyId { get; set; }
+    public DateTime OccurredAtUtc { get; set; }
+    public Guid? UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public AuditAction Action { get; set; }
+    public string EntityType { get; set; } = "";
+    public Guid? EntityId { get; set; }
+    public string Details { get; set; } = "";
+}

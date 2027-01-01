@@ -8,7 +8,7 @@ namespace Bunyan.Infrastructure;
 /// التجهيز الأول: شركة واحدة + بيانات أساسية + مدير نظام، بخطوات محفوظة كل واحدة على حدة.
 /// إعادة التشغيل بعد انقطاع تكمل من آخر خطوة محفوظة، ولا تنشئ نسخة ثانية من أي شيء.
 /// </summary>
-public sealed class SetupService(BunyanDbContext db, IPasswordHasher hasher) : ISetupService
+public sealed class SetupService(BunyanDbContext db, IPasswordHasher hasher, IAuditLog audit) : ISetupService
 {
     private static readonly string[] SeedCurrencies = ["EGP", "KWD", "SAR", "AED", "USD"];
     private static readonly (string Code, string Name)[] SeedAccounts =
@@ -61,6 +61,10 @@ public sealed class SetupService(BunyanDbContext db, IPasswordHasher hasher) : I
 
         installation.CompletedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.SetupCompleted, "Installation", installation.CompanyId,
+            $"اكتمل التجهيز الأول للشركة «{request.CompanyName.Trim()}»", request.AdministratorUserName.Trim(),
+            administratorId, companyId), ct);
 
         return new SetupResult(companyId, administratorId, resumed);
     }

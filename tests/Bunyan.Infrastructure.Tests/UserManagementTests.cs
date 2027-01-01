@@ -8,7 +8,7 @@ namespace Bunyan.Infrastructure.Tests;
 public sealed class UserManagementTests
 {
     private static UserManagementService Service(BunyanDbContext db, IUserContext session) =>
-        new(db, new Authorizer(session), session, new PasswordHasher(iterations: 10_000));
+        TestDb.Users(db, session);
 
     private static UserSession SessionFor(TestDb t, Permission permissions = Permission.Administrator) =>
         TestDb.SessionFor(t.AdministratorId, t.CompanyA, permissions);
@@ -48,7 +48,7 @@ public sealed class UserManagementTests
 
         await using var next = t.NewContext();
         var session = new UserSession();
-        var auth = new AuthenticationService(next, new PasswordHasher(iterations: 10_000), session);
+        var auth = TestDb.Auth(next, session);
 
         var result = await auth.SignInAsync(new SignInRequest("sara", "Sara-Strong-2027"));
         Assert.True(result.Success);
@@ -97,7 +97,7 @@ public sealed class UserManagementTests
             await Service(db, SessionFor(t)).ResetPasswordAsync(new ResetPasswordRequest(userId, "Nada-Pass-2028"));
 
         await using var next = t.NewContext();
-        var auth = new AuthenticationService(next, new PasswordHasher(iterations: 10_000), new UserSession());
+        var auth = TestDb.Auth(next, new UserSession());
         Assert.Equal(AuthFailure.InvalidCredentials,
             (await auth.SignInAsync(new SignInRequest("nada", "Nada-Pass-2027"))).Failure);
         Assert.True((await auth.SignInAsync(new SignInRequest("nada", "Nada-Pass-2028"))).Success);
@@ -118,7 +118,7 @@ public sealed class UserManagementTests
             await Service(db, SessionFor(t)).SetActiveAsync(userId, false);
 
         await using var next = t.NewContext();
-        var auth = new AuthenticationService(next, new PasswordHasher(iterations: 10_000), new UserSession());
+        var auth = TestDb.Auth(next, new UserSession());
         Assert.Equal(AuthFailure.Inactive,
             (await auth.SignInAsync(new SignInRequest("hany", "Hany-Pass-2027"))).Failure);
     }

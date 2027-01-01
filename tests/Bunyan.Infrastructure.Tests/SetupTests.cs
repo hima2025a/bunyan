@@ -11,7 +11,7 @@ public sealed class SetupTests
         new("شركة البنيان", "EG", "EGP", userName, "مدير النظام", password, password);
 
     private static ISetupService Service(BunyanDbContext db) =>
-        new SetupService(db, new PasswordHasher(iterations: 10_000));
+        TestDb.Setup(db);
 
     [Fact]
     public async Task Fresh_installation_reports_setup_required()

@@ -22,6 +22,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Installation> Installations => Set<Installation>();
+    public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -121,6 +122,17 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne(x => x.Role).WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.RoleId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<AuditEntry>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.UserName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.EntityType).HasMaxLength(64).IsRequired();
+            e.Property(x => x.Details).HasMaxLength(1024);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
+            e.HasIndex(x => new { x.OccurredAtUtc });
+            e.HasIndex(x => new { x.Action, x.OccurredAtUtc });
         });
 
         model.Entity<Installation>(e =>

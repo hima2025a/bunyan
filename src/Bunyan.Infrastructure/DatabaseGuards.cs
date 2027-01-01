@@ -18,6 +18,8 @@ public static class DatabaseGuards
     public static readonly Guard[] Guards =
     [
         new("trg_company_singleton", "Companies", "INSERT"),
+        new("trg_audit_no_update", "AuditEntries", "UPDATE"),
+        new("trg_audit_no_delete", "AuditEntries", "DELETE"),
         new("trg_doc_insert", "Documents", "INSERT"),
         new("trg_doc_delete", "Documents", "DELETE"),
         new("trg_doc_update", "Documents", "UPDATE"),
@@ -47,7 +49,7 @@ public static class DatabaseGuards
     /// <summary>دوال PostgreSQL التي تُنشئها الحمايات، لحذفها في Down.</summary>
     public static readonly string[] PostgresFunctions =
     [
-        "trg_company_singleton_fn", "trg_doc_insert_fn", "trg_doc_delete_fn", "trg_doc_update_fn", "trg_doc_draft_cancel_fn",
+        "trg_company_singleton_fn", "trg_audit_no_update_fn", "trg_audit_no_delete_fn", "trg_doc_insert_fn", "trg_doc_delete_fn", "trg_doc_update_fn", "trg_doc_draft_cancel_fn",
         "trg_entry_insert_fn", "trg_entry_period_fn", "trg_entry_delete_fn", "trg_entry_update_fn",
         "trg_entry_balance_fn", "trg_entry_mirror_fn",
         "trg_line_insert_fn", "trg_line_project_fn", "trg_line_delete_fn", "trg_line_update_fn",
@@ -60,6 +62,8 @@ public static class DatabaseGuards
         var sqlite = db.Database.ProviderName!.Contains("Sqlite", StringComparison.Ordinal);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         foreach (var sql in sqlite ? Sqlite : Postgres)
+            await db.Database.ExecuteSqlRawAsync(sql, ct);
+        foreach (var sql in sqlite ? Phase1Sqlite : Phase1Postgres)
             await db.Database.ExecuteSqlRawAsync(sql, ct);
         await tx.CommitAsync(ct);
     }
@@ -487,6 +491,48 @@ public static class DatabaseGuards
         """
         CREATE OR REPLACE TRIGGER trg_journallines_truncate BEFORE TRUNCATE ON "JournalLines"
         FOR EACH STATEMENT EXECUTE FUNCTION bunyan_no_truncate()
+        """,
+    ];
+
+    // ===== حمايات المرحلة الأولى =====
+    // منفصلة عن المصفوفتين أعلاه لأن Migration المرحلة صفر تُنفّذهما قبل إنشاء جدول AuditEntries،
+    // فلو كانت الـTriggers فيهما لَفشلت قاعدة جديدة. تُنفَّذ من Phase1_Guards ومن InstallAsync.
+
+    public static readonly string[] Phase1Sqlite =
+    [
+        """
+        DROP TRIGGER IF EXISTS trg_audit_no_update
+        """,
+        """
+        CREATE TRIGGER trg_audit_no_update BEFORE UPDATE ON "AuditEntries"
+        BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END
+        """,
+        """
+        DROP TRIGGER IF EXISTS trg_audit_no_delete
+        """,
+        """
+        CREATE TRIGGER trg_audit_no_delete BEFORE DELETE ON "AuditEntries"
+        BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END
+        """,
+    ];
+
+    public static readonly string[] Phase1Postgres =
+    [
+        """
+        CREATE OR REPLACE FUNCTION trg_audit_no_update_fn() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'audit log is append-only'; END $$
+        """,
+        """
+        CREATE OR REPLACE TRIGGER trg_audit_no_update BEFORE UPDATE ON "AuditEntries"
+        FOR EACH ROW EXECUTE FUNCTION trg_audit_no_update_fn()
+        """,
+        """
+        CREATE OR REPLACE FUNCTION trg_audit_no_delete_fn() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'audit log is append-only'; END $$
+        """,
+        """
+        CREATE OR REPLACE TRIGGER trg_audit_no_delete BEFORE DELETE ON "AuditEntries"
+        FOR EACH ROW EXECUTE FUNCTION trg_audit_no_delete_fn()
         """,
     ];
 }

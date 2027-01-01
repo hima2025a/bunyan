@@ -8,7 +8,8 @@ namespace Bunyan.Infrastructure;
 /// تسجيل الدخول محليًا: كلمة المرور تُتحقق من بصمة PBKDF2، ولا تُقارن نصًّا.
 /// بعد خمس محاولات فاشلة يُقفل الحساب 15 دقيقة. لا توجد كلمة مرور افتراضية في أي مكان.
 /// </summary>
-public sealed class AuthenticationService(BunyanDbContext db, IPasswordHasher hasher, IUserContext session)
+public sealed class AuthenticationService(
+    BunyanDbContext db, IPasswordHasher hasher, IUserContext session, IAuditLog audit)
     : IAuthenticationService
 {
     public const int MaxFailedAccess = 5;
@@ -29,13 +30,19 @@ public sealed class AuthenticationService(BunyanDbContext db, IPasswordHasher ha
         if (user is null)
         {
             hasher.Verify(DummyHash, request.Password);
+            await audit.RecordAsync(new AuditEvent(AuditAction.SignInFailed, "User", null,
+                "مستخدم غير موجود", request.UserName.Trim(), null), ct);
             return AuthResult.Fail(AuthFailure.InvalidCredentials);
         }
 
         var now = DateTime.UtcNow;
 
         if (!user.IsActive)
+        {
+            await audit.RecordAsync(new AuditEvent(AuditAction.SignInFailed, "User", user.Id,
+                "حساب معطّل", user.UserName, user.Id, user.CompanyId), ct);
             return AuthResult.Fail(AuthFailure.Inactive);
+        }
 
         if (user.LockoutEndUtc is { } lockedUntil && lockedUntil > now)
             return AuthResult.Fail(AuthFailure.LockedOut);
@@ -52,6 +59,8 @@ public sealed class AuthenticationService(BunyanDbContext db, IPasswordHasher ha
             }
 
             await db.SaveChangesAsync(ct);
+            await audit.RecordAsync(new AuditEvent(AuditAction.SignInFailed, "User", user.Id,
+                $"كلمة مرور خاطئة (محاولة {user.FailedAccessCount})", user.UserName, user.Id, user.CompanyId), ct);
             return AuthResult.Fail(AuthFailure.InvalidCredentials);
         }
 
@@ -65,6 +74,7 @@ public sealed class AuthenticationService(BunyanDbContext db, IPasswordHasher ha
 
         var permissions = user.Role?.Permissions ?? Permission.None;
         session.SignIn(user, permissions);
+        await audit.RecordAsync(new AuditEvent(AuditAction.SignedIn, "User", user.Id, "", user.UserName, user.Id, user.CompanyId), ct);
         return AuthResult.Ok(user, permissions);
     }
 
@@ -87,12 +97,15 @@ public sealed class AuthenticationService(BunyanDbContext db, IPasswordHasher ha
 
         var permissions = user.Role?.Permissions ?? Permission.None;
         session.SignIn(user, permissions);
+        await audit.RecordAsync(new AuditEvent(AuditAction.PasswordChanged, "User", user.Id, "", user.UserName, user.Id, user.CompanyId), ct);
         return AuthResult.Ok(user, permissions);
     }
 
-    public Task SignOutAsync(CancellationToken ct = default)
+    public async Task SignOutAsync(CancellationToken ct = default)
     {
+        if (session.IsAuthenticated)
+            await audit.RecordAsync(new AuditEvent(AuditAction.SignedOut, "User", session.UserId, ""), ct);
+
         session.SignOut();
-        return Task.CompletedTask;
     }
 }

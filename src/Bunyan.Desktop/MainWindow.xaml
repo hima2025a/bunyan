@@ -43,8 +43,10 @@
                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GuardsText" />
 
                 <StackPanel Grid.Row="0" Grid.Column="2" Grid.RowSpan="4" VerticalAlignment="Center">
-                    <Button Content="إعادة الفحص" Width="130" Height="32" Margin="0,0,0,8" Click="OnRefreshClick" />
-                    <Button x:Name="UsersButton" Content="المستخدمون" Width="130" Height="32" Click="OnUsersClick" />
+                    <Button x:Name="UsersButton" Content="المستخدمون" Width="140" Height="30" Margin="0,0,0,6" Click="OnUsersClick" />
+                    <Button x:Name="RolesButton" Content="الأدوار والصلاحيات" Width="140" Height="30" Margin="0,0,0,6" Click="OnRolesClick" />
+                    <Button x:Name="AuditButton" Content="سجل التدقيق" Width="140" Height="30" Margin="0,0,0,6" Click="OnAuditClick" />
+                    <Button Content="إعادة الفحص" Width="140" Height="30" Click="OnRefreshClick" />
                 </StackPanel>
             </Grid>
         </Border>

@@ -28,11 +28,11 @@ public sealed class MigrationTests
     {
         var expected = DatabaseGuards.Guards.Select(g => g.Name).Order().ToArray();
 
-        var sqlite = DatabaseGuards.Sqlite
+        var sqlite = DatabaseGuards.Sqlite.Concat(DatabaseGuards.Phase1Sqlite)
             .Where(s => s.Contains("CREATE TRIGGER", StringComparison.Ordinal))
             .Select(s => s.Split("CREATE TRIGGER ", StringSplitOptions.None)[1].Split(' ')[0])
             .Order().ToArray();
-        var postgres = DatabaseGuards.Postgres
+        var postgres = DatabaseGuards.Postgres.Concat(DatabaseGuards.Phase1Postgres)
             .Where(s => s.Contains("CREATE OR REPLACE TRIGGER", StringComparison.Ordinal))
             .Select(s => s.Split("CREATE OR REPLACE TRIGGER ", StringSplitOptions.None)[1].Split(' ')[0])
             .Order().ToArray();

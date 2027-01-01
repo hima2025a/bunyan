@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bunyan.Infrastructure;
 
 public sealed class UserManagementService(
-    BunyanDbContext db, IAuthorizer authorizer, IUserContext session, IPasswordHasher hasher)
+    BunyanDbContext db, IAuthorizer authorizer, IUserContext session, IPasswordHasher hasher, IAuditLog audit)
     : IUserManagementService
 {
     private Guid CompanyId => session.CompanyId
@@ -71,6 +71,8 @@ public sealed class UserManagementService(
         };
         db.Users.Add(user);
         await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(AuditAction.UserCreated, "User", user.Id,
+            $"{user.UserName} بدور {role.Name}"), ct);
 
         return new UserSummary(user.Id, user.UserName, user.DisplayName, role.Name, role.Permissions,
             user.IsActive, false, null);
@@ -92,6 +94,7 @@ public sealed class UserManagementService(
         user.FailedAccessCount = 0;
         user.LockoutEndUtc = null;
         await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(AuditAction.PasswordReset, "User", user.Id, user.UserName), ct);
     }
 
     public async Task SetActiveAsync(Guid userId, bool isActive, CancellationToken ct = default)
@@ -108,6 +111,8 @@ public sealed class UserManagementService(
 
         user.IsActive = isActive;
         await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(
+            isActive ? AuditAction.UserActivated : AuditAction.UserDeactivated, "User", user.Id, user.UserName), ct);
     }
 
     public async Task ChangeRoleAsync(Guid userId, Guid roleId, CancellationToken ct = default)
@@ -123,6 +128,8 @@ public sealed class UserManagementService(
 
         user.RoleId = role.Id;
         await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEvent(AuditAction.UserRoleChanged, "User", user.Id,
+            $"{user.UserName} -> {role.Name}"), ct);
     }
 
     private async Task<AppUser> FindUserAsync(Guid userId, CancellationToken ct) =>

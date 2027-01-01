@@ -125,24 +125,44 @@ public sealed class TestDb : IAsyncDisposable
 
     public IAuthorizer Authorizer => new Authorizer(Session);
 
+    public IAuditLog Audit(BunyanDbContext db) => new AuditLogService(db, Session, Authorizer);
+
+    /// <summary>مصنع خدمات للاختبارات، حتى لا يتكرر تركيب التبعيات في كل ملف.</summary>
+    public static AuthenticationService Auth(BunyanDbContext db, IUserContext session) =>
+        new(db, new PasswordHasher(iterations: 10_000), session, new AuditLogService(db, session, new Authorizer(session)));
+
+    public static SetupService Setup(BunyanDbContext db, IUserContext? session = null)
+    {
+        var actor = session ?? new UserSession();
+        return new SetupService(db, new PasswordHasher(iterations: 10_000), new AuditLogService(db, actor, new Authorizer(actor)));
+    }
+
+    public static UserManagementService Users(BunyanDbContext db, IUserContext session) =>
+        new(db, new Authorizer(session), session, new PasswordHasher(iterations: 10_000),
+            new AuditLogService(db, session, new Authorizer(session)));
+
+    public static RoleManagementService Roles(BunyanDbContext db, IUserContext session) =>
+        new(db, new Authorizer(session), session, new AuditLogService(db, session, new Authorizer(session)));
+
     public async Task<Document> PostAsync(PostingRequest request)
     {
         await using var db = NewContext();
-        return await new PostingService(db, Authorizer, Session).PostAsync(request);
+        return await new PostingService(db, Authorizer, Session, Audit(db)).PostAsync(request);
     }
 
     /// <summary>خدمة ترحيل بجلسة مختلفة، لاختبار رفض الصلاحيات.</summary>
     public async Task<Document> PostAsAsync(IUserContext user, PostingRequest request)
     {
         await using var db = NewContext();
-        return await new PostingService(db, new Authorizer(user), user).PostAsync(request);
+        return await new PostingService(db, new Authorizer(user), user,
+            new AuditLogService(db, user, new Authorizer(user))).PostAsync(request);
     }
 
     public async Task<Document> CancelAsync(Guid documentId, DateOnly? date = null,
         string reason = "خطأ إدخال", Guid? company = null)
     {
         await using var db = NewContext();
-        return await new CancellationService(db, Authorizer, Session).CancelAsync(new CancellationRequest(
+        return await new CancellationService(db, Authorizer, Session, Audit(db)).CancelAsync(new CancellationRequest(
             company ?? CompanyA, documentId, date ?? new DateOnly(2027, 2, 1), reason));
     }
 
@@ -150,7 +170,8 @@ public sealed class TestDb : IAsyncDisposable
     public async Task<Document> CancelAsAsync(IUserContext user, Guid documentId)
     {
         await using var db = NewContext();
-        return await new CancellationService(db, new Authorizer(user), user).CancelAsync(
+        return await new CancellationService(db, new Authorizer(user), user,
+            new AuditLogService(db, user, new Authorizer(user))).CancelAsync(
             new CancellationRequest(CompanyA, documentId, new DateOnly(2027, 2, 1), "سبب"));
     }
 

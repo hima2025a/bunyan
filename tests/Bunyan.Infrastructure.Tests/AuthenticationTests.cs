@@ -14,14 +14,14 @@ public sealed class AuthenticationTests
     {
         var t = await TestDb.CreateBareAsync();
         await using var db = t.NewContext();
-        var setup = new SetupService(db, new PasswordHasher(iterations: 10_000));
+        var setup = TestDb.Setup(db);
         await setup.CompleteAsync(new SetupRequest(
             "شركة البنيان", "EG", "EGP", UserName, "مدير النظام", Password, Password));
         return t;
     }
 
     private static (AuthenticationService Service, UserSession Session) Auth(BunyanDbContext db) =>
-        (new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession()),
+        (TestDb.Auth(db, new UserSession()),
             new UserSession());
 
     [Fact]
@@ -30,7 +30,7 @@ public sealed class AuthenticationTests
         await using var t = await WithAdministratorAsync();
         await using var db = t.NewContext();
         var session = new UserSession();
-        var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), session);
+        var service = TestDb.Auth(db, session);
 
         var result = await service.SignInAsync(new SignInRequest(UserName, Password));
 
@@ -46,7 +46,7 @@ public sealed class AuthenticationTests
     {
         await using var t = await WithAdministratorAsync();
         await using var db = t.NewContext();
-        var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession());
+        var service = TestDb.Auth(db, new UserSession());
 
         var result = await service.SignInAsync(new SignInRequest("  ADMIN ", Password));
 
@@ -58,7 +58,7 @@ public sealed class AuthenticationTests
     {
         await using var t = await WithAdministratorAsync();
         await using var db = t.NewContext();
-        var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession());
+        var service = TestDb.Auth(db, new UserSession());
 
         Assert.Equal(AuthFailure.InvalidCredentials,
             (await service.SignInAsync(new SignInRequest(UserName, "Wrong-Password-1"))).Failure);
@@ -74,7 +74,7 @@ public sealed class AuthenticationTests
         for (var attempt = 1; attempt <= AuthenticationService.MaxFailedAccess; attempt++)
         {
             await using var db = t.NewContext();
-            var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession());
+            var service = TestDb.Auth(db, new UserSession());
             var result = await service.SignInAsync(new SignInRequest(UserName, "Wrong-Password-1"));
 
             var expected = attempt < AuthenticationService.MaxFailedAccess
@@ -84,7 +84,7 @@ public sealed class AuthenticationTests
         }
 
         await using var locked = t.NewContext();
-        var lockedService = new AuthenticationService(locked, new PasswordHasher(iterations: 10_000), new UserSession());
+        var lockedService = TestDb.Auth(locked, new UserSession());
         Assert.Equal(AuthFailure.LockedOut,
             (await lockedService.SignInAsync(new SignInRequest(UserName, Password))).Failure);
     }
@@ -101,7 +101,7 @@ public sealed class AuthenticationTests
         }
 
         await using var next = t.NewContext();
-        var service = new AuthenticationService(next, new PasswordHasher(iterations: 10_000), new UserSession());
+        var service = TestDb.Auth(next, new UserSession());
 
         Assert.Equal(AuthFailure.Inactive,
             (await service.SignInAsync(new SignInRequest(UserName, Password))).Failure);
@@ -113,7 +113,7 @@ public sealed class AuthenticationTests
         await using var t = await WithAdministratorAsync();
         await using var db = t.NewContext();
         var user = await db.Users.SingleAsync();
-        var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession());
+        var service = TestDb.Auth(db, new UserSession());
 
         var wrongCurrent = await Assert.ThrowsAsync<BunyanException>(() => service.ChangePasswordAsync(
             new ChangePasswordRequest(user.Id, "Not-My-Password-1", "Bunyan-Admin-2028")));
@@ -135,12 +135,12 @@ public sealed class AuthenticationTests
         await using (var db = t.NewContext())
         {
             var user = await db.Users.SingleAsync();
-            await new AuthenticationService(db, new PasswordHasher(iterations: 10_000), new UserSession())
+            await TestDb.Auth(db, new UserSession())
                 .ChangePasswordAsync(new ChangePasswordRequest(user.Id, Password, "Bunyan-Admin-2028"));
         }
 
         await using var next = t.NewContext();
-        var service = new AuthenticationService(next, new PasswordHasher(iterations: 10_000), new UserSession());
+        var service = TestDb.Auth(next, new UserSession());
 
         Assert.Equal(AuthFailure.InvalidCredentials,
             (await service.SignInAsync(new SignInRequest(UserName, Password))).Failure);
@@ -153,7 +153,7 @@ public sealed class AuthenticationTests
         await using var t = await WithAdministratorAsync();
         await using var db = t.NewContext();
         var session = new UserSession();
-        var service = new AuthenticationService(db, new PasswordHasher(iterations: 10_000), session);
+        var service = TestDb.Auth(db, session);
         await service.SignInAsync(new SignInRequest(UserName, Password));
 
         await service.SignOutAsync();

@@ -18,6 +18,8 @@ public partial class MainWindow : Window
 
         var user = services.GetRequiredService<IUserContext>();
         UsersButton.Visibility = user.Has(Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
+        RolesButton.Visibility = UsersButton.Visibility;
+        AuditButton.Visibility = user.Has(Permission.ViewAuditLog) ? Visibility.Visible : Visibility.Collapsed;
         FooterText.Text = $"المستخدم: {user.DisplayName} | المستندات: {status.Documents} | القيود: {status.JournalEntries}";
 
         Show(status);
@@ -36,12 +38,18 @@ public partial class MainWindow : Window
             : $"مشاكل: migrations معلّقة ({status.PendingMigrations.Count})، حمايات ناقصة ({status.MissingGuards.Count}).";
     }
 
-    private void OnUsersClick(object sender, RoutedEventArgs e)
+    private void OnUsersClick(object sender, RoutedEventArgs e) => Open(new UsersWindow(
+        _services.GetRequiredService<IUserManagementService>()));
+
+    private void OnRolesClick(object sender, RoutedEventArgs e) => Open(new RolesWindow(
+        _services.GetRequiredService<IRoleManagementService>()));
+
+    private void OnAuditClick(object sender, RoutedEventArgs e) => Open(new AuditLogWindow(
+        _services.GetRequiredService<IAuditLog>()));
+
+    private void Open(Window window)
     {
-        var window = new UsersWindow(_services.GetRequiredService<IUserManagementService>())
-        {
-            Owner = this,
-        };
+        window.Owner = this;
         window.ShowDialog();
     }
 

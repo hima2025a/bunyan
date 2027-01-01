@@ -11,7 +11,8 @@ namespace Bunyan.Infrastructure;
 /// أي فشل في المنتصف (مفتاح أجنبي، Trigger، تكرار) يُلغي المعاملة كلها:
 /// لا مستند، ولا قيد، ولا رقم مستهلك من المسلسل.
 /// </summary>
-public sealed class PostingService(BunyanDbContext db, IAuthorizer authorizer, IUserContext user)
+public sealed class PostingService(
+    BunyanDbContext db, IAuthorizer authorizer, IUserContext user, IAuditLog audit)
     : IPostingService
 {
     public async Task<Document> PostAsync(PostingRequest request, CancellationToken ct = default)
@@ -82,6 +83,9 @@ public sealed class PostingService(BunyanDbContext db, IAuthorizer authorizer, I
 
         entry.IsSealed = true;
         await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.DocumentPosted, "Document", document.Id,
+            $"نوع {document.DocType} رقم {document.Number} بتاريخ {document.DocDate:yyyy-MM-dd} بمبلغ {request.Lines.Sum(l => l.Debit)}"), ct);
 
         await tx.CommitAsync(ct);
         return document;

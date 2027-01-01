@@ -1,0 +1,53 @@
+<Window x:Class="Bunyan.Desktop.AuditLogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="BUNYAN | سجل التدقيق" Width="1000" Height="620" MinWidth="820" MinHeight="520"
+        FlowDirection="RightToLeft" WindowStartupLocation="CenterOwner" Background="#F5F7FA">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Background="White" Padding="12" CornerRadius="6">
+            <StackPanel Orientation="Horizontal">
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="من تاريخ" Margin="0,0,0,4" />
+                    <TextBox x:Name="FromBox" Width="130" Height="28" ToolTip="yyyy-MM-dd" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="إلى تاريخ" Margin="0,0,0,4" />
+                    <TextBox x:Name="ToBox" Width="130" Height="28" ToolTip="yyyy-MM-dd" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="نوع الحدث" Margin="0,0,0,4" />
+                    <ComboBox x:Name="ActionCombo" Width="200" Height="28" />
+                </StackPanel>
+                <StackPanel Margin="0,0,12,0">
+                    <TextBlock Text="المستخدم" Margin="0,0,0,4" />
+                    <TextBox x:Name="UserBox" Width="160" Height="28" />
+                </StackPanel>
+                <Button Content="بحث" Width="100" Height="28" VerticalAlignment="Bottom" Click="OnSearchClick" />
+            </StackPanel>
+        </Border>
+
+        <DataGrid Grid.Row="1" x:Name="EntriesGrid" AutoGenerateColumns="False" IsReadOnly="True" Background="White"
+                  Margin="0,12,0,0" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                  SelectionMode="Single" CanUserAddRows="False">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="الوقت" Binding="{Binding OccurredAtUtc, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" Width="160" />
+                <DataGridTextColumn Header="المستخدم" Binding="{Binding UserName}" Width="150" />
+                <DataGridTextColumn Header="الحدث" Binding="{Binding Action}" Width="170" />
+                <DataGridTextColumn Header="النوع" Binding="{Binding EntityType}" Width="110" />
+                <DataGridTextColumn Header="التفاصيل" Binding="{Binding Details}" Width="*" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" />
+            <TextBlock Foreground="#44506A" Margin="0,4,0,0"
+                       Text="السجل إضافي فقط: لا يمكن تعديل سطر أو حذفه، لا من التطبيق ولا بـSQL مباشر." />
+        </StackPanel>
+    </Grid>
+</Window>
