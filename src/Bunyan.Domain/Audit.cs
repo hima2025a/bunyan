@@ -44,6 +44,8 @@ public enum AuditAction
     PeriodClosed = 38,
     PeriodReopened = 39,
     YearClosed = 40,
+    BackupCreated = 41,
+    BackupRestored = 42,
 }
 
 /// <summary>

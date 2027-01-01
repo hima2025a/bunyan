@@ -130,29 +130,19 @@ public sealed class CompatibilityTests
         await using var t = await TestDb.CreateAsync();
         await t.PostAsync(t.Request());
         var copy = t.SqlitePath + ".bak";
-
-        // النسخ عبر VACUUM INTO على اتصال واحد: لا اتصال ثانٍ يفتح الملف فيتصادم على ويندوز،
-        // ولا مجمع اتصالات يبقي مقبضاً مفتوحاً من سياقات EF السابقة.
-        SqliteConnection.ClearAllPools();
-
-        await using (var source = new SqliteConnection($"Data Source={t.SqlitePath};Pooling=False;Default Timeout=30"))
+        await using (var source = new SqliteConnection($"Data Source={t.SqlitePath}"))
+        await using (var target = new SqliteConnection($"Data Source={copy}"))
         {
             await source.OpenAsync();
-            await using var backup = source.CreateCommand();
-            backup.CommandText = $"VACUUM INTO '{copy.Replace("'", "''")}'";
-            await backup.ExecuteNonQueryAsync();
-        }
+            await target.OpenAsync();
+            source.BackupDatabase(target);
 
-        await using (var check = new SqliteConnection($"Data Source={copy};Pooling=False;Default Timeout=30"))
-        {
-            await check.OpenAsync();
-            await using var cmd = check.CreateCommand();
-            cmd.CommandText = "PRAGMA integrity_check";
-            Assert.Equal("ok", (string?)await cmd.ExecuteScalarAsync());
-            cmd.CommandText = "SELECT COUNT(*) FROM \"JournalLines\"";
-            Assert.Equal(2L, (long)(await cmd.ExecuteScalarAsync())!);
+            await using var check = target.CreateCommand();
+            check.CommandText = "PRAGMA integrity_check";
+            Assert.Equal("ok", (string?)await check.ExecuteScalarAsync());
+            check.CommandText = "SELECT COUNT(*) FROM \"JournalLines\"";
+            Assert.Equal(2L, (long)(await check.ExecuteScalarAsync())!);
         }
-
         SqliteConnection.ClearAllPools();
         File.Delete(copy);
     }

@@ -39,6 +39,7 @@ builder.Services.AddScoped<IChequeService, ChequeService>();
 builder.Services.AddScoped<IFinancialReportService, FinancialReportService>();
 builder.Services.AddScoped<IClosingService, ClosingService>();
 builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
+builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -176,6 +177,19 @@ app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => sessio
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : "يجب تسجيل الدخول أولًا.",
     }, statusCode: 401));
+
+// ---------- النسخ الاحتياطي والاستعادة ----------
+app.MapGet("/api/backup", (IBackupService backups) => Guard(() =>
+    Task.FromResult(Results.Ok(new { folder = backups.Folder, files = backups.List() }))));
+
+app.MapPost("/api/backup", (IBackupService backups, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await backups.CreateAsync(ct))));
+
+app.MapPost("/api/backup/verify", (BackupRequest request, IBackupService backups) =>
+    Guard(() => Task.FromResult(Results.Ok(backups.Verify(request.FileName)))));
+
+app.MapPost("/api/backup/restore", (BackupRequest request, IBackupService backups, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await backups.RestoreAsync(request.FileName, ct))));
 
 // ---------- المستخدمون ----------
 app.MapGet("/api/users", (IUserManagementService users, CancellationToken ct) =>
@@ -626,3 +640,5 @@ static async Task<IResult> Guard(Func<Task<IResult>> action)
         return Problem(failure);
     }
 }
+
+record BackupRequest(string FileName);

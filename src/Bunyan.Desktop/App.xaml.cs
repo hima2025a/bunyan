@@ -200,6 +200,7 @@ public partial class App : System.Windows.Application
             .AddTransient<IFinancialReportService, FinancialReportService>()
             .AddTransient<IClosingService, ClosingService>()
             .AddTransient<ICompanyProfileService, CompanyProfileService>()
+            .AddTransient<IBackupService, BackupService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();
