@@ -2,14 +2,15 @@
 
 ## المرحلة 0: **ليست مكتملة بعد** — كل الاختبارات المحلية ناجحة، والمتبقي تشغيل CI على GitHub وبناء/تشغيل فعلي على Windows.
 
-آخر تحديث: 1 يناير 2027.
+آخر تحديث: 1 يناير 2027 (الجولة الثانية: ربط WPF، نقطة إقلاع، إعدادات، تثبيت إصدارات، وCI).
 
 ## بيئة التشغيل التي نُفِّذت فيها النتائج أدناه
 
 | العنصر | القيمة |
 |---|---|
 | .NET SDK | 10.0.405 (مثبَّت بـ`dotnet-install.sh --channel 10.0`) |
-| EF Core | 10.0.16 وقت التشغيل، وأداة `dotnet-ef` 10.0.0 (من `.config/dotnet-tools.json`) |
+| EF Core | 10.0.16 (مثبّت في `Directory.Packages.props`)، وأداة `dotnet-ef` 10.0.16 |
+| مزود PostgreSQL | `Npgsql.EntityFrameworkCore.PostgreSQL` 10.0.4 (يشترط EF Core ≥ 10.0.15 و< 11) |
 | PostgreSQL | 17.12 (سيرفر حقيقي على 127.0.0.1:5432) |
 | SQLite | مكتبة Microsoft.Data.Sqlite مع EF Core، مع `Foreign Keys=True` في الاختبارات |
 | نظام التشغيل | Linux x64 (لا يوجد Windows في بيئة التنفيذ) |
@@ -42,6 +43,26 @@
 | حذف أو تعديل سطر | `trg_line_delete` / `trg_line_update` | `trg_line_delete` / `trg_line_update` |
 | `TRUNCATE` (يتجاوز Triggers الصفوف) | — | `trg_*_truncate` |
 
+## الجولة الثانية: ربط الواجهة والإقلاع والإعدادات
+
+| البند | ما تم |
+|---|---|
+| 5) ربط WPF بـApplication و Infrastructure | `Bunyan.Desktop` صار يشير إلى `Bunyan.Application` و`Bunyan.Infrastructure` ومرجّعي الـMigrations، وفيه حاوية `ServiceCollection` تسجّل `BunyanDbContext` و`IPostingService` و`ICancellationService`. |
+| 6) نقطة دخول حقيقية وتهيئة قاعدة | `App.OnStartup` يقرأ `appsettings.json`، يبني الخيارات، يفتح القاعدة، يطبّق الـMigrations، يتحقق من الحمايات، ثم يفتح الشاشة الرئيسية. |
+| 7) معالجة أخطاء الاتصال والتهيئة | `DatabaseStartupException` بأربعة أنواع (`Configuration`, `Connection`, `Migration`, `Verification`)، ونافذة خطأ تعرض نوع الفشل والتفصيل مع زر نسخ. لا يصل استثناء خام إلى الواجهة. |
+| 8) تثبيت إصدارات الحزم | `Directory.Packages.props` مع `ManagePackageVersionsCentrally`، وكل `PackageReference` بلا رقم إصدار. أُزيلت البدائل `10.0.*`. |
+| 9) مراجعة GitHub Actions | مسار SQLite صار مطلقًا (السبب أدناه)، و`if: always()`، و`concurrency`، و`--no-restore`/`--no-build`، وخطوة restore في وظيفة Windows. |
+| 10) اختبارات لكل تغيير | `DatabaseStartupTests` (12 اختبارًا) تغطي الإعدادات، المسار النسبي، اختيار مجمّع الـMigrations لكل مزود، الفشل في الاتصال، الفشل في الـMigration، وحماية محذوفة. |
+
+**عيب حقيقي اكتُشف في الـCI بهذه الجولة**: خطوة إنشاء قاعدة SQLite في الـworkflow كانت تستخدم مسارًا نسبيًا
+(`Data Source=bunyan.db`). `dotnet ef` يشغّل مضيف التصميم من مجلد المشروع، فالملف كان يُنشأ في
+`src/Bunyan.Migrations.Sqlite/bunyan.db`، بينما الخطوات التالية (المقارنة والنسخ الاحتياطي) تبحث عنه في جذر المستودع.
+النتيجة: مقارنة مخطط تفشل أو تنسخ قاعدة فارغة. أُصلح بمسار مطلق `$GITHUB_WORKSPACE/bunyan.db` مع `test -f` كحماية.
+
+**ملاحظة عن تثبيت الإصدارات**: `Npgsql.EntityFrameworkCore.PostgreSQL` له ترقيم مستقل عن EF Core؛
+آخر إصدار 10.0.4 يشترط `Microsoft.EntityFrameworkCore.Relational` بين 10.0.15 و11.0.0، لذلك تثبيت EF على 10.0.16 مقبول،
+وتثبيت المزود على 10.0.16 (كما يفعل `10.0.*` أحيانًا لو تغيّر الخط) غير موجود أصلًا.
+
 ## نتائج فعلية (كل رقم مأخوذ من تشغيل حقيقي)
 
 | الفحص | SQLite | PostgreSQL |
@@ -49,13 +70,13 @@
 | `dotnet restore Bunyan.slnx` | ناجح | ناجح |
 | `dotnet build Bunyan.slnx -c Release` (7 مشاريع، بما فيها WPF) | 0 تحذير، 0 خطأ | نفس البناء |
 | `dotnet ef migrations has-pending-model-changes` | No changes | No changes |
-| اختبارات المشروع | **43 ناجح، 0 فاشل** | **43 ناجح، 0 فاشل** |
+| اختبارات المشروع | **56 ناجح، 0 فاشل** | **56 ناجح، 0 فاشل** |
 | قاعدة جديدة من الصفر بـ`dotnet ef database update` | 9 جداول + 14 Trigger | 9 جداول + 17 Trigger |
 | ترقية قاعدة فيها بيانات بـMigration جديدة | البيانات كما هي: 1/1/2 ومجموع المدين 123450 | نفس النتيجة |
 | مقارنة المخطط بين المزودين | متطابق | متطابق |
 | نسخ احتياطي واستعادة | `.backup` + `integrity_check` = ok، الصفوف والـTriggers سليمة | `pg_dump -Fc` (41224 بايت) + `pg_restore`، الصفوف سليمة، والتلاعب مرفوض بعد الاستعادة |
 
-تفصيل الاختبارات (43):
+تفصيل الاختبارات (56):
 
 | الملف | العدد | التغطية |
 |---|---|---|
@@ -65,15 +86,17 @@
 | `CompatibilityTests` | 9 | الذرية، الترقيم، الأعمدة، الدقة، الوقت UTC، النسخ الاحتياطي |
 | `ConcurrencyIsolationTests` | 6 | تزامن الترقيم، تكرار OperationId، تسرّب بيانات الشركات، الربط بمشروع/قيد شركة أخرى، والعزل بدون مفاتيح أجنبية |
 | `MigrationTests` | 3 | الـMigrations وحدها تبني قاعدة محمية، تطابق الحمايات بين المزودين، تطابق العلاقات والفهارس |
+| `DatabaseStartupTests` | 12 | إعدادات ناقصة/مزود مجهول، تجاوز متغيرات البيئة، المسار النسبي، اختيار مجمّع الـMigrations، فشل الاتصال (خادم مغلق/مجلد غير موجود)، فشل الـMigration، حماية ناقصة |
+| `ApplicationSettingsTests` | 1 | `appsettings.json` المرفق صالح ويُقرأ إلى إعدادات قاعدة سليمة |
 
 ### أمثلة من مخرجات حقيقية
 
 ```
 $ dotnet test tests/Bunyan.Infrastructure.Tests
-Passed!  - Failed: 0, Passed: 43, Skipped: 0, Total: 43
+Passed!  - Failed: 0, Passed: 56, Skipped: 0, Total: 55
 
 $ BUNYAN_TEST_PROVIDER=postgres dotnet test tests/Bunyan.Infrastructure.Tests
-Passed!  - Failed: 0, Passed: 43, Skipped: 0, Total: 43
+Passed!  - Failed: 0, Passed: 56, Skipped: 0, Total: 55
 
 $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 الجداول: متطابق
@@ -104,9 +127,9 @@ $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 
 ## المشاكل المتبقية والمعروفة
 
-1. **GitHub Actions لم يُشغّل ولا مرة.** حساب المستودع الخاص يرفض Actions بسبب الفاتورة/الحد الائتماني.
-   ما يُفتحه: إضافة طريقة دفع أو رفع حد الإنفاق في Settings → Billing، أو تحويل المستودع إلى عام.
-   الملفات جاهزة ومختبرة منطقيًا فقط؛ لم أرَ تشغيلًا أخضر ولن أدّعي أنه حدث.
+1. **GitHub Actions**: المستودع صار عامًا، والوظيفة `windows` نجحت عند صاحب المشروع. وظيفة `database` فشلت مرتين
+   وأُصلحت: (أ) استرجاع الحزم قبل `dotnet ef`، (ب) `PGPASSWORD` لخطوة مطابقة المخطط، (ج) مسار SQLite مطلق.
+   آخر تعديل على الـworkflow لم يُشغَّل بعد على GitHub وقت كتابة هذا الملف؛ التنفيذ المحلي لنفس الخطوات ناجح.
 2. **لم يُشغّل على Windows فعليًا.** البناء الكامل (بما فيه WPF) نجح على Linux بـ`EnableWindowsTargeting`,
    وهذا يثبت أن الكود يُترجم، لكنه لا يثبت التشغيل أو التصميم على Windows 10 أو Visual Studio 2026.
 3. **من يملك ملف SQLite يستطيع حذف الـTriggers** (`DROP TRIGGER`) أو تعطيل المفاتيح الأجنبية. الحماية تمنع الخطأ لا العبث المتعمد.
@@ -156,11 +179,12 @@ $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 
 - [x] ملفات Migrations محفوظة في المشروع للمزودين
 - [x] قاعدة جديدة تُبنى من الصفر بالـMigrations وتكون محمية
-- [x] كل الاختبارات ناجحة على SQLite وPostgreSQL (43/43 لكل مزود)
+- [x] كل الاختبارات ناجحة على SQLite وPostgreSQL (56/56 لكل مزود)
 - [x] الترقية بلا فقد بيانات
 - [x] النسخ والاستعادة ناجحة محليًا على المزودين
-- [ ] Build وتشغيل فعلي على Windows 10
-- [ ] تشغيل GitHub Actions أخضر (موقوف على فاتورة المستودع الخاص)
+- [x] Build ناجح على Linux (7 مشاريع) وبناء WPF بـ`EnableWindowsTargeting`
+- [ ] تشغيل فعلي لواجهة WPF على Windows 10 (لم يُنفَّذ هنا؛ لا يوجد Windows في بيئة التنفيذ)
+- [ ] تشغيل GitHub Actions أخضر بعد آخر تعديل على الـworkflow
 
 ## غير منفذ
 المراحل 1 إلى 9 كما في V2.1. لا عملاء ولا مشروعات ولا مصروفات ولا مستخلصات في هذه المرحلة.

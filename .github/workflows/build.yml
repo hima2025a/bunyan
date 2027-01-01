@@ -2,6 +2,10 @@ name: build
 
 on: [push, pull_request, workflow_dispatch]
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   database:
     runs-on: ubuntu-latest
@@ -43,22 +47,25 @@ jobs:
           done
 
       - name: Build (كل المشاريع، بما فيها WPF)
-        run: dotnet build Bunyan.slnx -c Release
+        run: dotnet build Bunyan.slnx -c Release --no-restore
 
       - name: Tests on SQLite
-        run: dotnet test tests/Bunyan.Infrastructure.Tests --logger "trx;LogFileName=sqlite.trx" --results-directory results
+        run: dotnet test tests/Bunyan.Infrastructure.Tests --no-build -c Release --logger "trx;LogFileName=sqlite.trx" --results-directory results
 
       - name: Tests on PostgreSQL
-        if: success() || failure()
+        if: always()
         env:
           BUNYAN_TEST_PROVIDER: postgres
-        run: dotnet test tests/Bunyan.Infrastructure.Tests --logger "trx;LogFileName=postgres.trx" --results-directory results
+        run: dotnet test tests/Bunyan.Infrastructure.Tests --no-build -c Release --logger "trx;LogFileName=postgres.trx" --results-directory results
 
+      # المسار مطلق لأن dotnet ef يشغّل مضيف التصميم من مجلد المشروع،
+      # فمسار SQLite النسبي ينتهي داخل src/Bunyan.Migrations.Sqlite لا في جذر المستودع.
       - name: Create both databases from scratch with migrations
         run: |
-          rm -f bunyan.db
-          BUNYAN_SQLITE="Data Source=bunyan.db" dotnet ef database update --project src/Bunyan.Migrations.Sqlite
+          rm -f "$GITHUB_WORKSPACE/bunyan.db"
+          BUNYAN_SQLITE="Data Source=$GITHUB_WORKSPACE/bunyan.db" dotnet ef database update --project src/Bunyan.Migrations.Sqlite
           BUNYAN_POSTGRES="$BUNYAN_POSTGRES;Database=bunyan" dotnet ef database update --project src/Bunyan.Migrations.Postgres
+          test -f "$GITHUB_WORKSPACE/bunyan.db" || { echo "::error::SQLite database was not created"; exit 1; }
 
       - name: Schema parity between the two engines
         env:
@@ -71,6 +78,7 @@ jobs:
           sqlite3 bunyan-restored.db "pragma integrity_check;"
           sqlite3 bunyan-restored.db 'select count(*) from "JournalEntries";'
 
+      # داخل الحاوية لأن pg_dump على الـrunner أقدم من خادم 17، وpg_dump يرفض خادمًا أحدث منه.
       - name: PostgreSQL backup and restore
         run: |
           pg="docker exec -i ${{ job.services.postgres.id }}"
@@ -94,11 +102,14 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      - name: Restore packages
+        run: dotnet restore Bunyan.slnx
+
       - name: Build (Visual Studio 2026 style, Release)
-        run: dotnet build Bunyan.slnx -c Release
+        run: dotnet build Bunyan.slnx -c Release --no-restore
 
       - name: Tests on SQLite (Windows)
-        run: dotnet test tests/Bunyan.Infrastructure.Tests --logger "trx;LogFileName=sqlite-windows.trx" --results-directory results
+        run: dotnet test tests/Bunyan.Infrastructure.Tests --no-build -c Release --logger "trx;LogFileName=sqlite-windows.trx" --results-directory results
 
       - uses: actions/upload-artifact@v4
         if: always()

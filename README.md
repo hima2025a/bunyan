@@ -25,14 +25,37 @@
 ## بناء قاعدة جديدة
 الـMigrations تبني الجداول والفهارس والعلاقات **والـTriggers** معًا، فلا خطوة يدوية بعدها:
 
-    $env:BUNYAN_SQLITE = "Data Source=bunyan.db"
+    $env:BUNYAN_SQLITE = "Data Source=$PWD\bunyan.db"
     dotnet ef database update --project src/Bunyan.Migrations.Sqlite
+
+استخدم مسارًا مطلقًا: `dotnet ef` يشغّل مضيف التصميم من مجلد المشروع، فالمسار النسبي ينتهي
+داخل `src/Bunyan.Migrations.Sqlite` لا في مجلد التشغيل.
 
 لماذا Triggers داخل الـMigrations: لأن أي قاعدة تُبنى بـ`dotnet ef database update` تبقى محمية حتى لو لم يُشغّل التطبيق.
 `DatabaseGuards.InstallAsync` بقي طريقًا للإصلاح لو حُذف Trigger يدويًا، وهو آمن التكرار.
 
 ## من Visual Studio
 افتح `Bunyan.slnx`، واجعل `Bunyan.Desktop` هو Startup Project، ثم F5. الاختبارات من Test Explorer (على SQLite).
+
+## إعدادات التطبيق
+`src/Bunyan.Desktop/appsettings.json` يُنسخ بجانب الملف التنفيذي:
+
+    {
+      "Database": {
+        "Provider": "Sqlite",
+        "ConnectionString": "Data Source=bunyan.db;Foreign Keys=True"
+      }
+    }
+
+- `Provider`: `Sqlite` أو `Postgres`.
+- مسار SQLite النسبي يُثبَّت على مجلد التطبيق، لا على مجلد التشغيل الحالي.
+- يمكن تجاوز أي قيمة بمتغيّر بيئة: `BUNYAN_PROVIDER` و`BUNYAN_CONNECTION`.
+- عند الإقلاع يطبّق التطبيق الـMigrations ويتحقق أن كل الحمايات مركّبة. أي فشل يظهر في نافذة
+  تصنّف السبب: إعدادات، اتصال، ترقية، أو قاعدة غير مطابقة.
+
+## إصدارات الحزم
+كل الإصدارات مثبّتة في `Directory.Packages.props` (Central Package Management)، والملفات `.csproj` بلا أرقام.
+أداة `dotnet-ef` مثبّتة في `.config/dotnet-tools.json` على نفس إصدار EF Core.
 
 ## اختبارات PostgreSQL
 

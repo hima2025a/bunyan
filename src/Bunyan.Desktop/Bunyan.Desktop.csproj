@@ -6,4 +6,16 @@
     <!-- يسمح ببناء المشروع على Linux/macOS أيضًا (بناء فقط، التشغيل على Windows). -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bunyan.Application\Bunyan.Application.csproj" />
+    <ProjectReference Include="..\Bunyan.Infrastructure\Bunyan.Infrastructure.csproj" />
+    <!-- مرجعان ضروريان في وقت التشغيل: EF يبحث عن الـMigrations داخل هذين المجمّعين. -->
+    <ProjectReference Include="..\Bunyan.Migrations.Sqlite\Bunyan.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\Bunyan.Migrations.Postgres\Bunyan.Migrations.Postgres.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
