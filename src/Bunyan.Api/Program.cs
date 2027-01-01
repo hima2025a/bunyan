@@ -32,6 +32,7 @@ builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<IStoreService, StoreService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IExpenseService, ExpenseService>();
+builder.Services.AddScoped<IEquipmentService, EquipmentService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -280,6 +281,22 @@ app.MapGet("/api/expenses/totals", (Guid? projectId, IExpenseService expenses, C
 
 app.MapPost("/api/expenses", (CreateExpenseRequest request, Guid? operationId, IExpenseService expenses, CancellationToken ct) =>
     Guard(async () => Results.Ok(await expenses.CreateAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- المعدات والآليات ----------
+app.MapGet("/api/equipment", (IEquipmentService equipment, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await equipment.ListAsync(ct))));
+
+app.MapPost("/api/equipment", (CreateEquipmentRequest request, IEquipmentService equipment, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await equipment.CreateAsync(request, ct))));
+
+app.MapGet("/api/equipment/usage", (Guid? projectId, IEquipmentService equipment, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await equipment.UsageAsync(projectId, ct))));
+
+app.MapGet("/api/equipment/totals", (IEquipmentService equipment, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await equipment.TotalsAsync(ct))));
+
+app.MapPost("/api/equipment/usage", (CreateEquipmentUsageRequest request, Guid? operationId, IEquipmentService equipment, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await equipment.RecordUsageAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

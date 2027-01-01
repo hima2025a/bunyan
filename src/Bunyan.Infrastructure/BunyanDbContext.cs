@@ -34,6 +34,8 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<StoreLine> StoreLines => Set<StoreLine>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<Expense> Expenses => Set<Expense>();
+    public DbSet<Equipment> Equipment => Set<Equipment>();
+    public DbSet<EquipmentUsage> EquipmentUsage => Set<EquipmentUsage>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -76,6 +78,32 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Equipment>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+        });
+
+        model.Entity<EquipmentUsage>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Equipment>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.EquipmentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.DocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.Hours).HasPrecision(18, 2);
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.ProjectId, x.UsageDate });
+            e.ToTable(t => t.HasCheckConstraint("CK_EquipmentUsage_Hours", "\"Hours\" > 0"));
         });
 
         model.Entity<Expense>(e =>

@@ -76,6 +76,15 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Equipment = { id: string; code: string; name: string; isRented: boolean; hourlyRate: number; isActive: boolean };
+
+export type EquipmentUsage = {
+  id: string; equipmentId: string; equipmentName: string; projectId: string; projectCode: string;
+  usageDate: string; hours: number; hourlyRate: number; amount: number; documentId: string;
+};
+
+export type EquipmentTotal = { projectId: string; projectCode: string; total: number; hours: number };
+
 export type Expense = {
   id: string; projectId: string | null; projectCode: string | null; category: number;
   expenseDate: string; description: string; amount: number; method: number;
@@ -214,6 +223,13 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  equipment: () => request<Equipment[]>('/api/equipment'),
+  createEquipment: (body: unknown) => request<Equipment>('/api/equipment', { method: 'POST', body: JSON.stringify(body) }),
+  equipmentUsage: () => request<EquipmentUsage[]>('/api/equipment/usage'),
+  equipmentTotals: () => request<EquipmentTotal[]>('/api/equipment/totals'),
+  recordEquipmentUsage: (body: unknown) =>
+    request<EquipmentUsage>('/api/equipment/usage', { method: 'POST', body: JSON.stringify(body) }),
 
   expenses: () => request<Expense[]>('/api/expenses'),
   expenseTotals: () => request<ExpenseTotal[]>('/api/expenses/totals'),

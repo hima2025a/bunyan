@@ -160,6 +160,20 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('expense-totals-table')).toContainText('إداري');
   await expect(page.getByTestId('expense-totals-table')).toContainText('٧٠٠');
 
+  // 3.13) المعدات: معدة مستأجرة وتشغيل ٨ ساعات على المشروع
+  await page.getByTestId('nav-equipment').click();
+  await page.getByTestId('equipment-code').fill('EQ-2');
+  await page.getByTestId('equipment-name').fill('ونش مستأجر');
+  await page.getByTestId('equipment-rented').selectOption('1');
+  await page.getByTestId('equipment-rate').fill('500');
+  await page.getByTestId('equipment-create').click();
+  await expect(page.getByTestId('equipment-EQ-2')).toBeVisible();
+
+  await page.getByTestId('usage-hours').fill('8');
+  await page.getByTestId('usage-create').click();
+  await expect(page.getByTestId('equipment-usage-table')).toContainText('٤٬٠٠٠');
+  await expect(page.getByTestId('equipment-totals-table')).toContainText('PRJ-001');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

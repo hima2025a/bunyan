@@ -3,12 +3,13 @@ import {
   api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type Expense, type ExpenseTotal, type PayeeBalance, type Payment, type RoleSummary,
+  type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type PayeeBalance, type Payment, type RoleSummary,
   type StoreDocument, type StoreItem,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -161,6 +162,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'stores', label: 'المخازن', permission: P.ViewAccounting },
     { id: 'payments', label: 'المدفوعات والأرصدة', permission: P.ViewAccounting },
     { id: 'expenses', label: 'المصروفات والنثريات', permission: P.ViewAccounting },
+    { id: 'equipment', label: 'المعدات والآليات', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -204,6 +206,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'payments' && <PaymentsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'expenses' && <ExpensesScreen canPost={can(P.PostDocuments)} />}
+        {screen === 'equipment' && <EquipmentScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -1339,6 +1342,163 @@ function ExpensesScreen({ canPost }: { canPost: boolean }) {
             </select>
           </label>
           <button type="submit" data-testid="expense-create">تسجيل المصروف</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function EquipmentScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+  const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [usage, setUsage] = useState<EquipmentUsage[]>([]);
+  const [totals, setTotals] = useState<EquipmentTotal[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ code: '', name: '', isRented: '0', hourlyRate: '' });
+  const [usageForm, setUsageForm] = useState({ equipmentId: '', projectId: '', usageDate: '2027-01-12', hours: '8' });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextEquipment, nextUsage, nextTotals, nextProjects] = await Promise.all([
+        api.equipment(), api.equipmentUsage(), api.equipmentTotals(), api.projects(),
+      ]);
+      setEquipment(nextEquipment);
+      setUsage(nextUsage);
+      setTotals(nextTotals);
+      setProjects(nextProjects);
+      setUsageForm((current) => ({
+        ...current,
+        equipmentId: current.equipmentId || (nextEquipment[0]?.id ?? ''),
+        projectId: current.projectId || (nextProjects[0]?.id ?? ''),
+      }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createEquipment(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createEquipment({
+        code: form.code, name: form.name,
+        isRented: form.isRented === '1', hourlyRate: toMinor(form.hourlyRate || '0'),
+      });
+      setForm({ code: '', name: '', isRented: '0', hourlyRate: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function recordUsage(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.recordEquipmentUsage({
+        equipmentId: usageForm.equipmentId, projectId: usageForm.projectId,
+        usageDate: usageForm.usageDate, hours: Number(usageForm.hours), notes: null,
+      });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المعدات والآليات</h2>
+      <p className="muted">تشغيل معدة على مشروع يُحمَّل على تكلفة المعدات: المملوكة تُقابَل بتشغيل داخلي، والمستأجرة بدائنون.</p>
+      {error && <p className="error" data-testid="equipment-error">{error}</p>}
+
+      <table data-testid="equipment-table">
+        <thead><tr><th>الكود</th><th>المعدة</th><th>النوع</th><th>سعر الساعة</th></tr></thead>
+        <tbody>
+          {equipment.map((item) => (
+            <tr key={item.id} data-testid={`equipment-${item.code}`}>
+              <td>{item.code}</td>
+              <td>{item.name}</td>
+              <td>{item.isRented ? 'مستأجرة' : 'مملوكة'}</td>
+              <td>{money(item.hourlyRate)}</td>
+            </tr>
+          ))}
+          {equipment.length === 0 && <tr><td colSpan={4} className="muted">لا معدات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>ساعات التشغيل</h3>
+      <table data-testid="equipment-usage-table">
+        <thead><tr><th>التاريخ</th><th>المعدة</th><th>المشروع</th><th>الساعات</th><th>القيمة</th></tr></thead>
+        <tbody>
+          {usage.map((row) => (
+            <tr key={row.id}>
+              <td>{row.usageDate}</td>
+              <td>{row.equipmentName}</td>
+              <td>{row.projectCode}</td>
+              <td>{row.hours}</td>
+              <td>{money(row.amount)}</td>
+            </tr>
+          ))}
+          {usage.length === 0 && <tr><td colSpan={5} className="muted">لا تشغيل بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>الإجماليات لكل مشروع</h3>
+      <table data-testid="equipment-totals-table">
+        <thead><tr><th>المشروع</th><th>الساعات</th><th>الإجمالي</th></tr></thead>
+        <tbody>
+          {totals.map((row) => (
+            <tr key={row.projectId}>
+              <td>{row.projectCode}</td>
+              <td>{row.hours}</td>
+              <td>{money(row.total)}</td>
+            </tr>
+          ))}
+          {totals.length === 0 && <tr><td colSpan={3} className="muted">لا إجماليات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <form className="card inline" onSubmit={createEquipment} data-testid="equipment-form">
+          <h3>معدة جديدة</h3>
+          <div className="row">
+            <label>الكود<input data-testid="equipment-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
+            <label>الاسم<input data-testid="equipment-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+          </div>
+          <div className="row">
+            <label>النوع
+              <select data-testid="equipment-rented" value={form.isRented} onChange={(e) => setForm({ ...form, isRented: e.target.value })}>
+                <option value="0">مملوكة</option>
+                <option value="1">مستأجرة</option>
+              </select>
+            </label>
+            <label>سعر الساعة<input data-testid="equipment-rate" value={form.hourlyRate} onChange={(e) => setForm({ ...form, hourlyRate: e.target.value })} /></label>
+          </div>
+          <button type="submit" data-testid="equipment-create">إضافة المعدة</button>
+        </form>
+      )}
+
+      {canPost && (
+        <form className="card inline" onSubmit={recordUsage} data-testid="equipment-usage-form">
+          <h3>تسجيل تشغيل</h3>
+          <div className="row">
+            <label>المعدة
+              <select data-testid="usage-equipment" value={usageForm.equipmentId} onChange={(e) => setUsageForm({ ...usageForm, equipmentId: e.target.value })}>
+                {equipment.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
+              </select>
+            </label>
+            <label>المشروع
+              <select data-testid="usage-project" value={usageForm.projectId} onChange={(e) => setUsageForm({ ...usageForm, projectId: e.target.value })}>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="row">
+            <label>الساعات<input data-testid="usage-hours" value={usageForm.hours} onChange={(e) => setUsageForm({ ...usageForm, hours: e.target.value })} /></label>
+            <label>التاريخ<input data-testid="usage-date" value={usageForm.usageDate} onChange={(e) => setUsageForm({ ...usageForm, usageDate: e.target.value })} /></label>
+          </div>
+          <button type="submit" data-testid="usage-create">تسجيل التشغيل</button>
         </form>
       )}
     </section>
