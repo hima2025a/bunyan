@@ -206,6 +206,12 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await chequeRow.getByRole('button', { name: 'تحصيل/دفع' }).click();
   await expect(chequeRow).toContainText('محصَّل/مدفوع');
 
+  // 3.16) التقارير المالية: ميزان المراجعة والأرصدة
+  await page.getByTestId('nav-financial').click();
+  await expect(page.getByTestId('trial-balance-table')).toContainText('مدينون');
+  await expect(page.getByTestId('balance-row-4100')).toContainText('١٠٠٬٠٠٠');
+  await expect(page.getByTestId('cash-bank-table')).toContainText('نقدية');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

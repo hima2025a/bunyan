@@ -3,14 +3,14 @@ import {
   api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, CHEQUE_KINDS, CHEQUE_STATUS, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type Cheque, type ChequeTotal, type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
+  type AccountBalanceRow, type AgeingRow, type Cheque, type ChequeTotal, type Employee, type Equipment, type EquipmentTotal, type EquipmentUsage, type Expense, type ExpenseTotal,
   type PayrollRun,
-  type PayeeBalance, type Payment, type RoleSummary,
-  type StoreDocument, type StoreItem,
+  type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
+  type StoreDocument, type StoreItem, type TrialBalanceRow,
   type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -167,6 +167,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'payroll', label: 'الرواتب والعمالة', permission: P.ViewAccounting },
     { id: 'cheques', label: 'الشيكات والبنوك', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
+    { id: 'financial', label: 'التقارير المالية', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
@@ -213,6 +214,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'payroll' && <PayrollScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'cheques' && <ChequesScreen canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
+        {screen === 'financial' && <FinancialReportsScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
@@ -1759,6 +1761,158 @@ function ChequesScreen({ canPost }: { canPost: boolean }) {
           <button type="submit" data-testid="cheque-create">تسجيل الشيك</button>
         </form>
       )}
+    </section>
+  );
+}
+
+function FinancialReportsScreen() {
+  const [balance, setBalance] = useState<TrialBalanceRow[]>([]);
+  const [cash, setCash] = useState<AccountBalanceRow[]>([]);
+  const [ageing, setAgeing] = useState<AgeingRow[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectId, setProjectId] = useState('');
+  const [movement, setMovement] = useState<ProjectMovementRow[]>([]);
+  const [ledger, setLedger] = useState<LedgerRow[]>([]);
+  const [ledgerAccount, setLedgerAccount] = useState('');
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [nextBalance, nextCash, nextAgeing, nextProjects] = await Promise.all([
+        api.trialBalance(), api.cashBank(), api.ageing(), api.projects(),
+      ]);
+      setBalance(nextBalance);
+      setCash(nextCash);
+      setAgeing(nextAgeing);
+      setProjects(nextProjects);
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function showMovement(id: string) {
+    setProjectId(id);
+    if (!id) { setMovement([]); return; }
+    try {
+      setMovement(await api.projectMovement(id));
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function showLedger(accountId: string) {
+    setLedgerAccount(accountId);
+    if (!accountId) { setLedger([]); return; }
+    try {
+      setLedger(await api.ledger(accountId));
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>التقارير المالية</h2>
+      {error && <p className="error" data-testid="financial-error">{error}</p>}
+
+      <h3>ميزان المراجعة</h3>
+      <table data-testid="trial-balance-table">
+        <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+        <tbody>
+          {balance.map((row) => (
+            <tr key={row.accountId} data-testid={`balance-row-${row.code}`}>
+              <td>{row.code} — {row.name}</td>
+              <td>{money(row.debit)}</td>
+              <td>{money(row.credit)}</td>
+              <td>{money(row.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>النقدية والبنوك</h3>
+      <table data-testid="cash-bank-table">
+        <thead><tr><th>الحساب</th><th>الرصيد</th></tr></thead>
+        <tbody>
+          {cash.map((row) => (
+            <tr key={row.accountId}>
+              <td>{row.code} — {row.name}</td>
+              <td>{money(row.balance)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>حركة مشروع</h3>
+      <div className="row">
+        <label>المشروع
+          <select data-testid="movement-project" value={projectId} onChange={(e) => void showMovement(e.target.value)}>
+            <option value="">اختر مشروعًا</option>
+            {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+          </select>
+        </label>
+        <label>دفتر أستاذ حساب
+          <select data-testid="ledger-account" value={ledgerAccount} onChange={(e) => void showLedger(e.target.value)}>
+            <option value="">اختر حسابًا</option>
+            {balance.map((row) => <option key={row.accountId} value={row.accountId}>{row.code} — {row.name}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {movement.length > 0 && (
+        <table data-testid="movement-table">
+          <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+          <tbody>
+            {movement.map((row) => (
+              <tr key={row.group}>
+                <td>{row.group}</td>
+                <td>{money(row.debit)}</td>
+                <td>{money(row.credit)}</td>
+                <td>{money(row.balance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {ledger.length > 0 && (
+        <table data-testid="ledger-table">
+          <thead><tr><th>التاريخ</th><th>المستند</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
+          <tbody>
+            {ledger.map((row, index) => (
+              <tr key={index}>
+                <td>{row.entryDate}</td>
+                <td>{row.docType} {row.docNumber}</td>
+                <td>{money(row.debit)}</td>
+                <td>{money(row.credit)}</td>
+                <td>{money(row.runningBalance)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3>أعمار الديون</h3>
+      <table data-testid="ageing-table">
+        <thead><tr><th>الجهة</th><th>النوع</th><th>حتى ٣٠</th><th>٣١–٦٠</th><th>٦١–٩٠</th><th>٩١–١٢٠</th><th>أكثر</th></tr></thead>
+        <tbody>
+          {ageing.map((row) => (
+            <tr key={`${row.partyName}-${row.kind}`}>
+              <td>{row.partyName}</td>
+              <td>{row.kind}</td>
+              <td>{money(row.current)}</td>
+              <td>{money(row.days30)}</td>
+              <td>{money(row.days60)}</td>
+              <td>{money(row.days90)}</td>
+              <td>{money(row.older)}</td>
+            </tr>
+          ))}
+          {ageing.length === 0 && <tr><td colSpan={7} className="muted">لا مديونيات بعد.</td></tr>}
+        </tbody>
+      </table>
     </section>
   );
 }

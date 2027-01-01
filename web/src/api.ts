@@ -76,6 +76,12 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type TrialBalanceRow = { accountId: string; code: string; name: string; debit: number; credit: number; balance: number };
+export type LedgerRow = { entryDate: string; docType: string; docNumber: number; description: string; debit: number; credit: number; runningBalance: number };
+export type AccountBalanceRow = { accountId: string; code: string; name: string; balance: number };
+export type ProjectMovementRow = { group: string; debit: number; credit: number; balance: number };
+export type AgeingRow = { partyName: string; kind: string; current: number; days30: number; days60: number; days90: number; older: number };
+
 export type Cheque = {
   id: string; kind: number; status: number; partyName: string; chequeNumber: string; bankName: string;
   dueDate: string; amount: number; projectId: string | null; projectCode: string | null;
@@ -243,6 +249,12 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  trialBalance: () => request<TrialBalanceRow[]>('/api/reports/trial-balance'),
+  ledger: (accountId: string) => request<LedgerRow[]>(`/api/reports/ledger/${accountId}`),
+  cashBank: () => request<AccountBalanceRow[]>('/api/reports/cash-bank'),
+  projectMovement: (projectId: string) => request<ProjectMovementRow[]>(`/api/reports/project-movement/${projectId}`),
+  ageing: () => request<AgeingRow[]>('/api/reports/ageing'),
 
   cheques: () => request<Cheque[]>('/api/cheques'),
   chequeTotals: () => request<ChequeTotal[]>('/api/cheques/totals'),

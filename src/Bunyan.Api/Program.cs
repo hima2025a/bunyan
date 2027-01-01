@@ -35,6 +35,7 @@ builder.Services.AddScoped<IExpenseService, ExpenseService>();
 builder.Services.AddScoped<IEquipmentService, EquipmentService>();
 builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IChequeService, ChequeService>();
+builder.Services.AddScoped<IFinancialReportService, FinancialReportService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -337,6 +338,22 @@ app.MapPost("/api/cheques/{id:guid}/bounce", (Guid id, Guid? operationId, IChequ
 
 app.MapPost("/api/cheques/{id:guid}/cancel", (Guid id, Guid? operationId, IChequeService cheques, CancellationToken ct) =>
     Guard(async () => Results.Ok(await cheques.CancelAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- التقارير المالية ----------
+app.MapGet("/api/reports/trial-balance", (DateOnly? from, DateOnly? to, IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.TrialBalanceAsync(from, to, ct))));
+
+app.MapGet("/api/reports/ledger/{accountId:guid}", (Guid accountId, DateOnly? from, DateOnly? to, IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.LedgerAsync(accountId, from, to, ct))));
+
+app.MapGet("/api/reports/cash-bank", (IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.CashAndBankAsync(ct))));
+
+app.MapGet("/api/reports/project-movement/{projectId:guid}", (Guid projectId, IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.ProjectMovementAsync(projectId, ct))));
+
+app.MapGet("/api/reports/ageing", (IFinancialReportService reports, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await reports.AgeingAsync(ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 
