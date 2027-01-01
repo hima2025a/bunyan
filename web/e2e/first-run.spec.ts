@@ -317,6 +317,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('backup-create').click();
   await expect(page.getByTestId('backup-message')).toContainText('تم إنشاء نسخة');
 
+  // 6.2) إلغاء مستخلص مرحّل من الشاشة: قيد عكسي + حالة «ملغى»
+  await page.getByTestId('nav-certificates').click();
+  const answers = ['خطأ في الكميات', '2027-02-10'];
+  const answerDialogs = (dialog: import('@playwright/test').Dialog) => { void dialog.accept(answers.shift() ?? ''); };
+  page.on('dialog', answerDialogs);
+  await page.getByTestId('certificate-cancel-2027-1').click();
+  page.off('dialog', answerDialogs);
+  await expect(page.getByTestId('certificates-message')).toContainText('بقيد عكسي');
+  await expect(page.getByTestId('certificate-2027-1')).toContainText('ملغى');
+
   // 7) الخروج يعيد شاشة الدخول
   await page.getByTestId('sign-out').click();
   await expect(page.getByTestId('login-form')).toBeVisible();

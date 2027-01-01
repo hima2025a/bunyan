@@ -43,6 +43,7 @@ builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IPartyService, PartyService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IPartyOpeningService, PartyOpeningService>();
+builder.Services.AddScoped<IBusinessCancellationService, BusinessCancellationService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -491,6 +492,15 @@ app.MapGet("/api/closing/opening-balances", (int year, IClosingService closing, 
     Guard(async () => Results.Ok(await closing.OpeningBalancesAsync(year, ct))));
 
 // ---------- صفحات الطباعة (HTML عربي RTL، تُطبع أو تُحفظ PDF من المتصفح) ----------
+// ---------- إلغاء المستندات التجارية ----------
+app.MapPost("/api/certificates/{id:guid}/cancel", (Guid id, CancelBusinessDocumentRequest request,
+    IBusinessCancellationService cancellations, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cancellations.CancelCertificateAsync(id, request, ct))));
+
+app.MapPost("/api/purchases/{id:guid}/cancel", (Guid id, CancelBusinessDocumentRequest request,
+    IBusinessCancellationService cancellations, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await cancellations.CancelPurchaseAsync(id, request, ct))));
+
 app.MapGet("/print/statement", async (string partyName, IPaymentService payments,
     ICompanyProfileService company, CancellationToken ct) =>
 {

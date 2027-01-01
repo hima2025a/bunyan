@@ -51,6 +51,8 @@ public enum AuditAction
     AccountCreated = 45,
     AccountUpdated = 46,
     PartyOpeningPosted = 47,
+    CertificateCancelled = 48,
+    PurchaseCancelled = 49,
 }
 
 /// <summary>

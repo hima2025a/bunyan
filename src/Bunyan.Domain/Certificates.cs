@@ -122,13 +122,17 @@ public static class CertificateRules
         return (grossValue, retention, advance, grossValue - retention - advance);
     }
 
-    /// <summary>الانتقالات المسموحة فقط: المُرحَّل والملغى لا يعودان للتحرير.</summary>
+    /// <summary>
+    /// الانتقالات المسموحة فقط: المُرحَّل والملغى لا يعودان للتحرير.
+    /// إلغاء المُرحَّل مسموح **بقيد عكسي فقط** (تنفّذه خدمة الإلغاء التجاري)، وليس بحذف أو تعديل.
+    /// </summary>
     public static bool CanMove(CertificateStatus from, CertificateStatus to) => (from, to) switch
     {
         (CertificateStatus.Draft, CertificateStatus.Approved) => true,
         (CertificateStatus.Approved, CertificateStatus.Posted) => true,
         (CertificateStatus.Draft, CertificateStatus.Cancelled) => true,
         (CertificateStatus.Approved, CertificateStatus.Cancelled) => true,
+        (CertificateStatus.Posted, CertificateStatus.Cancelled) => true,
         _ => false,
     };
 }

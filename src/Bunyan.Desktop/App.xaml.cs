@@ -204,6 +204,7 @@ public partial class App : System.Windows.Application
             .AddTransient<IPartyService, PartyService>()
             .AddTransient<IAccountService, AccountService>()
             .AddTransient<IPartyOpeningService, PartyOpeningService>()
+            .AddTransient<IBusinessCancellationService, BusinessCancellationService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();

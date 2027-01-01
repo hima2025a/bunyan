@@ -207,10 +207,20 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
       <main>
         {screen === 'projects' && <ProjectsScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'certificates' && (
-          <CertificatesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />
+          <CertificatesScreen
+            canManage={can(P.ManageMasterData)}
+            canPost={can(P.PostDocuments)}
+            canCancel={can(P.CancelDocuments)}
+          />
         )}
         {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
-        {screen === 'purchases' && <PurchasesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
+        {screen === 'purchases' && (
+          <PurchasesScreen
+            canManage={can(P.ManageMasterData)}
+            canPost={can(P.PostDocuments)}
+            canCancel={can(P.CancelDocuments)}
+          />
+        )}
         {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'payments' && <PaymentsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'expenses' && <ExpensesScreen canPost={can(P.PostDocuments)} />}
@@ -552,11 +562,14 @@ function AuditScreen() {
   );
 }
 
-function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+function CertificatesScreen(
+  { canManage, canPost, canCancel }: { canManage: boolean; canPost: boolean; canCancel: boolean },
+) {
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [subcontractors, setSubcontractors] = useState<Party[]>([]);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const [form, setForm] = useState({
     projectId: '', kind: '0', payeeName: '', payeePartyId: '',
     periodFrom: '2027-01-01', periodTo: '2027-01-31', retentionPercent: '5', advancePercent: '10', taxPercent: '0',
@@ -608,6 +621,20 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
     }
   }
 
+  async function cancel(certificate: Certificate) {
+    const reason = window.prompt('سبب إلغاء المستخلص (مطلوب):');
+    if (!reason) return;
+    const reversalDate = window.prompt('تاريخ قيد العكس (YYYY-MM-DD):', certificate.periodTo) ?? certificate.periodTo;
+    setError(''); setMessage('');
+    try {
+      await api.cancelCertificate(certificate.id, { reason, reversalDate });
+      setMessage(`تم إلغاء المستخلص ${certificate.year}/${certificate.number} بقيد عكسي`);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
   async function act(action: 'approve' | 'post', id: string) {
     try {
       if (action === 'approve') await api.approveCertificate(id);
@@ -622,6 +649,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
     <section>
       <h2>مستخلصات العملاء</h2>
       <p className="muted">المستخلص هو قلب العمل: قيمة الأعمال ناقص المحتجز والدفعة المقدمة = الصافي المستحق.</p>
+      {message && <p data-testid="certificates-message">{message}</p>}
       {error && <p className="error" data-testid="certificates-error">{error}</p>}
 
       <table data-testid="certificates-table">
@@ -647,6 +675,14 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
                 )}
                 {canPost && certificate.status === 1 && (
                   <button data-testid={`certificate-post-${certificate.year}-${certificate.number}`} onClick={() => act('post', certificate.id)}>ترحيل</button>
+                )}
+                {canCancel && certificate.status !== 3 && (
+                  <button
+                    data-testid={`certificate-cancel-${certificate.year}-${certificate.number}`}
+                    onClick={() => cancel(certificate)}
+                  >
+                    إلغاء
+                  </button>
                 )}
                 <button data-testid={`certificate-print-${certificate.year}-${certificate.number}`} onClick={() => window.open(`/print/certificate/${certificate.id}`, '_blank')}>طباعة</button>
               </td>
@@ -877,7 +913,9 @@ function ProjectReportScreen() {
   );
 }
 
-function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+function PurchasesScreen(
+  { canManage, canPost, canCancel }: { canManage: boolean; canPost: boolean; canCancel: boolean },
+) {
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -908,6 +946,19 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  async function cancelInvoice(invoice: PurchaseInvoice) {
+    const reason = window.prompt('سبب إلغاء الفاتورة (مطلوب):');
+    if (!reason) return;
+    const reversalDate = window.prompt('تاريخ قيد العكس (YYYY-MM-DD):', invoice.invoiceDate) ?? invoice.invoiceDate;
+    setError('');
+    try {
+      await api.cancelPurchase(invoice.id, { reason, reversalDate });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
 
   async function createSupplier(event: React.FormEvent) {
     event.preventDefault();
@@ -969,6 +1020,14 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
               <td>{PURCHASE_STATUS[invoice.status]}</td>
               <td className="actions">
                 {canPost && invoice.status === 0 && <button onClick={() => post(invoice.id)}>ترحيل</button>}
+                {canCancel && invoice.status !== 2 && (
+                  <button
+                    data-testid={`purchase-cancel-${invoice.invoiceDate}-${invoice.supplierName}`}
+                    onClick={() => cancelInvoice(invoice)}
+                  >
+                    إلغاء
+                  </button>
+                )}
                 <button onClick={() => window.open(`/print/purchase/${invoice.id}`, '_blank')}>طباعة</button>
               </td>
             </tr>

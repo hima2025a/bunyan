@@ -299,6 +299,10 @@ export const api = {
   certificate: (id: string) => request<CertificateDetail>(`/api/certificates/${id}`),
   createCertificate: (body: unknown) =>
     request<CertificateDetail>('/api/certificates', { method: 'POST', body: JSON.stringify(body) }),
+  cancelCertificate: (id: string, body: { reversalDate: string; reason: string }) =>
+    request<CertificateDetail>(`/api/certificates/${id}/cancel`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelPurchase: (id: string, body: { reversalDate: string; reason: string }) =>
+    request<unknown>(`/api/purchases/${id}/cancel`, { method: 'POST', body: JSON.stringify(body) }),
   approveCertificate: (id: string) =>
     request<CertificateDetail>(`/api/certificates/${id}/approve`, { method: 'POST' }),
   postCertificate: (id: string) =>
