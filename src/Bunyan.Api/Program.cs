@@ -42,6 +42,7 @@ builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
 builder.Services.AddScoped<IPartyService, PartyService>();
 builder.Services.AddScoped<IAccountService, AccountService>();
+builder.Services.AddScoped<IPartyOpeningService, PartyOpeningService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -199,6 +200,12 @@ app.MapPost("/api/parties", (SavePartyRequest request, IPartyService parties, Ca
 
 app.MapPut("/api/parties/{id:guid}", (Guid id, SavePartyRequest request, IPartyService parties, CancellationToken ct) =>
     Guard(async () => Results.Ok(await parties.UpdateAsync(id, request, ct))));
+
+app.MapPost("/api/parties/openings/preview", (PostPartyOpeningRequest request, IPartyOpeningService openings, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await openings.PreviewAsync(request, ct))));
+
+app.MapPost("/api/parties/openings", (PostPartyOpeningRequest request, Guid? operationId, IPartyOpeningService openings, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await openings.PostAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/parties/{id:guid}/statement", (Guid id, IPartyService parties, CancellationToken ct) =>
     Guard(async () => Results.Ok(await parties.StatementAsync(id, ct))));

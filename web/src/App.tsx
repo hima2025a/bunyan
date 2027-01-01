@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -2141,9 +2141,13 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [statement, setStatement] = useState<PartyStatement | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [opening, setOpening] = useState<{ party: Party; amount: string; date: string; accountId: string } | null>(null);
+  const [openingPreview, setOpeningPreview] = useState<PartyOpeningPreview | null>(null);
 
   const load = useCallback(async () => {
     setParties(await api.parties(kind));
+    setAccounts((await api.accounts()).filter((a) => a.isPostable));
   }, [kind]);
 
   useEffect(() => { void load().catch((e: ApiError) => setError(e.message)); }, [load]);
@@ -2156,6 +2160,31 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
       });
       setMessage(`تم إضافة ${PARTY_KINDS[party.kind]} ${party.code} — ${party.name}`);
       setCode(''); setName(''); setPhone(''); setTaxNumber(''); setAddress('');
+      await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  async function previewOpening() {
+    if (!opening) return;
+    setError(''); setMessage('');
+    try {
+      setOpeningPreview(await api.previewPartyOpening({
+        partyId: opening.party.id, amount: toMinor(opening.amount), date: opening.date,
+        counterAccountId: opening.accountId, notes: null,
+      }));
+    } catch (e) { setError((e as ApiError).message); setOpeningPreview(null); }
+  }
+
+  async function postOpening() {
+    if (!opening) return;
+    setError(''); setMessage('');
+    try {
+      const done = await api.postPartyOpening({
+        partyId: opening.party.id, amount: toMinor(opening.amount), date: opening.date,
+        counterAccountId: opening.accountId, notes: null,
+      });
+      setMessage(`تم ترحيل رصيد افتتاحي ${money(done.amount)} للطرف ${done.partyCode}`);
+      setOpening(null); setOpeningPreview(null);
       await load();
     } catch (e) { setError((e as ApiError).message); }
   }
@@ -2218,6 +2247,17 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
               <td>{party.taxNumber ?? ''}</td>
               <td>{party.isActive ? 'نشط' : 'موقوف'}</td>
               <td>
+                {canManage && (
+                  <button
+                    data-testid={`party-opening-${party.code}`}
+                    onClick={() => {
+                      setOpening({ party, amount: '', date: '2027-01-01', accountId: accounts[0]?.id ?? '' });
+                      setOpeningPreview(null);
+                    }}
+                  >
+                    رصيد افتتاحي
+                  </button>
+                )}
                 <button data-testid={`party-statement-${party.code}`} onClick={() => showStatement(party)}>
                   كشف حساب
                 </button>
@@ -2231,6 +2271,43 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
           ))}
         </tbody>
       </table>
+
+      {opening && (
+        <div className="card">
+          <h3>رصيد افتتاحي — {opening.party.code} {opening.party.name}</h3>
+          <div className="row">
+            <label>القيمة<input data-testid="opening-amount" value={opening.amount} onChange={(e) => setOpening({ ...opening, amount: e.target.value })} /></label>
+            <label>التاريخ<input data-testid="opening-date" value={opening.date} onChange={(e) => setOpening({ ...opening, date: e.target.value })} /></label>
+            <label>حساب الأرصدة الافتتاحية
+              <select data-testid="opening-account" value={opening.accountId} onChange={(e) => setOpening({ ...opening, accountId: e.target.value })}>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
+              </select>
+            </label>
+            <button data-testid="opening-preview" onClick={previewOpening}>معاينة القيد</button>
+          </div>
+
+          {openingPreview && (
+            <>
+              <table data-testid="opening-preview-table">
+                <thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th></tr></thead>
+                <tbody>
+                  {openingPreview.lines.map((line) => (
+                    <tr key={line.accountCode}>
+                      <td>{line.accountCode} — {line.accountName}</td>
+                      <td>{money(line.debit)}</td>
+                      <td>{money(line.credit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p data-testid="opening-preview-summary">
+                {openingPreview.summary} — إجمالي مدين {money(openingPreview.totalDebit)} = إجمالي دائن {money(openingPreview.totalCredit)}
+              </p>
+              <button data-testid="opening-post" onClick={postOpening}>ترحيل الرصيد الافتتاحي</button>
+            </>
+          )}
+        </div>
+      )}
 
       {statement && (
         <div className="card">

@@ -50,6 +50,7 @@ public enum AuditAction
     PartyUpdated = 44,
     AccountCreated = 45,
     AccountUpdated = 46,
+    PartyOpeningPosted = 47,
 }
 
 /// <summary>

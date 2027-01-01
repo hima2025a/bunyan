@@ -186,6 +186,17 @@ export type PartyStatement = {
   closingBalance: number; lines: PartyStatementLine[]; note: string;
 };
 
+export type PostPartyOpening = {
+  partyId: string; amount: number; date: string; counterAccountId: string; notes?: string | null;
+};
+
+export type PartyOpeningLine = { accountCode: string; accountName: string; debit: number; credit: number };
+
+export type PartyOpeningPreview = {
+  partyId: string; partyCode: string; partyName: string; kind: number; date: string; amount: number;
+  lines: PartyOpeningLine[]; totalDebit: number; totalCredit: number; summary: string;
+};
+
 export type SaveParty = {
   kind: number; code: string; name: string;
   phone: string | null; taxNumber: string | null; address: string | null;
@@ -290,6 +301,11 @@ export const api = {
     request<Account>(`/api/accounts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   parties: (kind?: number) => request<Party[]>(`/api/parties${kind === undefined ? '' : `?kind=${kind}`}`),
+  previewPartyOpening: (body: PostPartyOpening) =>
+    request<PartyOpeningPreview>('/api/parties/openings/preview', { method: 'POST', body: JSON.stringify(body) }),
+  postPartyOpening: (body: PostPartyOpening) =>
+    request<PartyOpeningPreview>('/api/parties/openings', { method: 'POST', body: JSON.stringify(body) }),
+
   partyStatement: (id: string) => request<PartyStatement>(`/api/parties/${id}/statement`),
   createParty: (body: SaveParty) => request<Party>('/api/parties', { method: 'POST', body: JSON.stringify(body) }),
   updateParty: (id: string, body: SaveParty) =>
