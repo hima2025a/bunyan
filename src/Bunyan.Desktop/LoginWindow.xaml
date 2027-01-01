@@ -16,15 +16,15 @@
 
         <StackPanel Grid.Row="2">
             <TextBlock Text="اسم المستخدم" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBox x:Name="UserNameBox" Height="32" Margin="0,0,0,12" />
+            <TextBox AutomationProperties.AutomationId="Login.UserName" x:Name="UserNameBox" Height="32" Margin="0,0,0,12" />
 
             <TextBlock Text="كلمة المرور" FontWeight="Bold" Margin="0,0,0,4" />
-            <PasswordBox x:Name="PasswordBox" Height="32" />
+            <PasswordBox AutomationProperties.AutomationId="Login.Password" x:Name="PasswordBox" Height="32" />
         </StackPanel>
 
         <StackPanel Grid.Row="3" Margin="0,12,0,0">
-            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,8" />
-            <Button x:Name="SignInButton" Content="دخول" Height="38" Click="OnSignInClick" IsDefault="True" />
+            <TextBlock AutomationProperties.AutomationId="Login.Message" x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,8" />
+            <Button AutomationProperties.AutomationId="Login.SignIn" x:Name="SignInButton" Content="دخول" Height="38" Click="OnSignInClick" IsDefault="True" />
         </StackPanel>
     </Grid>
 </Window>

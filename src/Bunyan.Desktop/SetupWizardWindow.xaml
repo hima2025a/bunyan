@@ -17,7 +17,7 @@
 
         <StackPanel Grid.Row="2">
             <TextBlock Text="اسم الشركة" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBox x:Name="CompanyNameBox" Height="30" Margin="0,0,0,12" />
+            <TextBox AutomationProperties.AutomationId="Setup.CompanyName" x:Name="CompanyNameBox" Height="30" Margin="0,0,0,12" />
 
             <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
@@ -27,30 +27,30 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock Text="رمز الدولة (حرفان)" FontWeight="Bold" Margin="0,0,0,4" />
-                    <TextBox x:Name="CountryBox" Height="30" Text="EG" />
+                    <TextBox AutomationProperties.AutomationId="Setup.Country" x:Name="CountryBox" Height="30" Text="EG" />
                 </StackPanel>
                 <StackPanel Grid.Column="2">
                     <TextBlock Text="العملة" FontWeight="Bold" Margin="0,0,0,4" />
-                    <TextBox x:Name="CurrencyBox" Height="30" Text="EGP" />
+                    <TextBox AutomationProperties.AutomationId="Setup.Currency" x:Name="CurrencyBox" Height="30" Text="EGP" />
                 </StackPanel>
             </Grid>
 
             <TextBlock Text="اسم مستخدم المدير" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBox x:Name="UserNameBox" Height="30" Margin="0,0,0,12" />
+            <TextBox AutomationProperties.AutomationId="Setup.UserName" x:Name="UserNameBox" Height="30" Margin="0,0,0,12" />
 
             <TextBlock Text="الاسم المعروض" FontWeight="Bold" Margin="0,0,0,4" />
-            <TextBox x:Name="DisplayNameBox" Height="30" Margin="0,0,0,12" />
+            <TextBox AutomationProperties.AutomationId="Setup.DisplayName" x:Name="DisplayNameBox" Height="30" Margin="0,0,0,12" />
 
             <TextBlock Text="كلمة المرور (10 أحرف على الأقل، حرف ورقم)" FontWeight="Bold" Margin="0,0,0,4" />
-            <PasswordBox x:Name="PasswordBox" Height="30" Margin="0,0,0,12" />
+            <PasswordBox AutomationProperties.AutomationId="Setup.Password" x:Name="PasswordBox" Height="30" Margin="0,0,0,12" />
 
             <TextBlock Text="تأكيد كلمة المرور" FontWeight="Bold" Margin="0,0,0,4" />
-            <PasswordBox x:Name="ConfirmBox" Height="30" />
+            <PasswordBox AutomationProperties.AutomationId="Setup.Confirm" x:Name="ConfirmBox" Height="30" />
         </StackPanel>
 
         <StackPanel Grid.Row="3" Margin="0,16,0,0">
-            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,8" />
-            <Button x:Name="CreateButton" Content="إنشاء الشركة ومدير النظام" Height="38" Click="OnCreateClick" />
+            <TextBlock AutomationProperties.AutomationId="Setup.Message" x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,8" />
+            <Button AutomationProperties.AutomationId="Setup.Create" x:Name="CreateButton" Content="إنشاء الشركة ومدير النظام" Height="38" Click="OnCreateClick" />
         </StackPanel>
     </Grid>
 </Window>

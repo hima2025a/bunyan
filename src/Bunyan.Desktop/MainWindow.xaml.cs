@@ -11,6 +11,9 @@ public partial class MainWindow : Window
 {
     private readonly IServiceProvider _services;
 
+    /// <summary>صحيح لو أغلق المستخدم النافذة بتسجيل الخروج لا بإغلاق التطبيق.</summary>
+    public bool SignOutRequested { get; private set; }
+
     public MainWindow(DatabaseStatus status, IServiceProvider services)
     {
         InitializeComponent();
@@ -36,6 +39,13 @@ public partial class MainWindow : Window
         StatusBox.Text = status.IsHealthy
             ? "القاعدة سليمة: كل الـMigrations مطبقة وكل الحمايات مركّبة."
             : $"مشاكل: migrations معلّقة ({status.PendingMigrations.Count})، حمايات ناقصة ({status.MissingGuards.Count}).";
+    }
+
+    private async void OnSignOutClick(object sender, RoutedEventArgs e)
+    {
+        await _services.GetRequiredService<IAuthenticationService>().SignOutAsync();
+        SignOutRequested = true;
+        Close();
     }
 
     private void OnUsersClick(object sender, RoutedEventArgs e) => Open(new UsersWindow(

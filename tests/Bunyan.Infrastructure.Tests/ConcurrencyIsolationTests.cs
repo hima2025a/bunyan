@@ -51,13 +51,13 @@ public sealed class ConcurrencyIsolationTests
         Assert.Equal(0, await db.JournalEntries.CountAsync(e => e.CompanyId == t.CompanyB));
         Assert.Equal(0, await db.JournalLines.CountAsync(l => l.CompanyId == t.CompanyB));
 
-        var notFound = await Assert.ThrowsAsync<BunyanException>(() => t.CancelAsync(document.Id, company: t.CompanyB));
-        Assert.Equal(BunyanError.NotFound, notFound.Error);
+        var wrongCompany = await Assert.ThrowsAsync<BunyanException>(() => t.CancelAsync(document.Id, company: t.CompanyB));
+        Assert.Equal(BunyanError.CompanyMismatch, wrongCompany.Error);
 
-        // شركة B بلا فترة مفتوحة وبلا حسابات: لا يُستخدم شيء من بيانات A.
+        // جلسة الشركة A لا تستطيع الترحيل باسم الشركة B: يُرفض قبل أي قراءة أو كتابة.
         var wrongCompanyPosting = t.Request() with { CompanyId = t.CompanyB };
         var rejected = await Assert.ThrowsAsync<BunyanException>(() => t.PostAsync(wrongCompanyPosting));
-        Assert.Equal(BunyanError.PeriodNotOpen, rejected.Error);
+        Assert.Equal(BunyanError.CompanyMismatch, rejected.Error);
         Assert.Equal(0, await db.Documents.CountAsync(d => d.CompanyId == t.CompanyB));
     }
 

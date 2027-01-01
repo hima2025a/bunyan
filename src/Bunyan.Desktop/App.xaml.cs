@@ -46,17 +46,7 @@ public partial class App : System.Windows.Application
                 status = await DatabaseBootstrapper.VerifyAsync(refreshed);
             }
 
-            var login = new LoginWindow(_services.GetRequiredService<IAuthenticationService>());
-            if (login.ShowDialog() != true)
-            {
-                Shutdown();
-                return;
-            }
-
-            var window = new MainWindow(status, _services);
-            MainWindow = window;
-            ShutdownMode = ShutdownMode.OnMainWindowClose;
-            window.Show();
+            await RunSessionLoopAsync(status, options);
         }
         catch (DatabaseStartupException failure)
         {
@@ -65,6 +55,40 @@ public partial class App : System.Windows.Application
         catch (Exception exception)
         {
             ShowStartupError(DatabaseStartupException.FromUnexpected(exception));
+        }
+    }
+
+    /// <summary>
+    /// دورة الجلسة: تسجيل دخول ← الشاشة الرئيسية ← خروج يعود إلى تسجيل الدخول.
+    /// الشاشة الرئيسية تُغلق عند الخروج، فلا تبقى شاشات محمية مفتوحة بعد انتهاء الجلسة.
+    /// </summary>
+    private async Task RunSessionLoopAsync(DatabaseStatus status, DbContextOptions<BunyanDbContext> options)
+    {
+        var services = _services!;
+        var authentication = services.GetRequiredService<IAuthenticationService>();
+
+        while (true)
+        {
+            var login = new LoginWindow(authentication);
+            if (login.ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
+
+            DatabaseStatus current;
+            await using (var db = new BunyanDbContext(options))
+                current = await DatabaseBootstrapper.VerifyAsync(db);
+
+            var window = new MainWindow(current, services);
+            MainWindow = window;
+            window.ShowDialog();
+
+            if (!window.SignOutRequested)
+            {
+                Shutdown();
+                return;
+            }
         }
     }
 

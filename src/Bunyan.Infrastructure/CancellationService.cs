@@ -16,6 +16,7 @@ public sealed class CancellationService(
     public async Task<Document> CancelAsync(CancellationRequest request, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.CancelDocuments);
+        PostingService.EnsureSameCompany(user, request.CompanyId);
 
         if (string.IsNullOrWhiteSpace(request.Reason))
             throw new BunyanException(BunyanError.InvalidRequest, "سبب الإلغاء مطلوب.");

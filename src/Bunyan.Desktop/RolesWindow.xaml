@@ -10,7 +10,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DataGrid x:Name="RolesGrid" AutoGenerateColumns="False" IsReadOnly="True" Background="White"
+        <DataGrid AutomationProperties.AutomationId="Roles.Grid" x:Name="RolesGrid" AutoGenerateColumns="False" IsReadOnly="True" Background="White"
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" SelectionMode="Single" CanUserAddRows="False">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="الدور" Binding="{Binding Name}" Width="200" />
@@ -30,31 +30,31 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <TextBlock Text="اسم الدور" Margin="0,0,0,4" />
-                        <TextBox x:Name="RoleNameBox" Height="28" />
+                        <TextBox AutomationProperties.AutomationId="Roles.Name" x:Name="RoleNameBox" Height="28" />
                     </StackPanel>
                     <TextBlock Grid.Column="1" Margin="12,18,0,0" Foreground="#44506A" TextWrapping="Wrap"
                                Text="أدوار النظام (مدير النظام، محاسب، مطّلع) ثابتة ولا تُعدّل ولا تُحذف." />
                 </Grid>
 
                 <WrapPanel Margin="0,0,0,10">
-                    <CheckBox x:Name="ViewAccountingCheck" Content="عرض المحاسبة" Margin="0,0,18,8" />
-                    <CheckBox x:Name="PostDocumentsCheck" Content="ترحيل مستندات" Margin="0,0,18,8" />
-                    <CheckBox x:Name="CancelDocumentsCheck" Content="إلغاء مستندات" Margin="0,0,18,8" />
-                    <CheckBox x:Name="ManageMasterDataCheck" Content="إدارة البيانات الأساسية" Margin="0,0,18,8" />
-                    <CheckBox x:Name="ManageUsersCheck" Content="إدارة المستخدمين" Margin="0,0,18,8" />
-                    <CheckBox x:Name="ViewAuditLogCheck" Content="عرض سجل التدقيق" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.ViewAccounting" x:Name="ViewAccountingCheck" Content="عرض المحاسبة" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.PostDocuments" x:Name="PostDocumentsCheck" Content="ترحيل مستندات" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.CancelDocuments" x:Name="CancelDocumentsCheck" Content="إلغاء مستندات" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.ManageMasterData" x:Name="ManageMasterDataCheck" Content="إدارة البيانات الأساسية" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.ManageUsers" x:Name="ManageUsersCheck" Content="إدارة المستخدمين" Margin="0,0,18,8" />
+                    <CheckBox AutomationProperties.AutomationId="Roles.Perm.ViewAuditLog" x:Name="ViewAuditLogCheck" Content="عرض سجل التدقيق" Margin="0,0,18,8" />
                 </WrapPanel>
 
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="إنشاء دور" Width="130" Height="32" Margin="0,0,8,0" Click="OnCreateClick" />
-                    <Button Content="حفظ صلاحيات المحدد" Width="170" Height="32" Margin="0,0,8,0" Click="OnUpdateClick" />
-                    <Button Content="حذف المحدد" Width="120" Height="32" Click="OnDeleteClick" />
+                    <Button AutomationProperties.AutomationId="Roles.Create" Content="إنشاء دور" Width="130" Height="32" Margin="0,0,8,0" Click="OnCreateClick" />
+                    <Button AutomationProperties.AutomationId="Roles.Update" Content="حفظ صلاحيات المحدد" Width="170" Height="32" Margin="0,0,8,0" Click="OnUpdateClick" />
+                    <Button AutomationProperties.AutomationId="Roles.Delete" Content="حذف المحدد" Width="120" Height="32" Click="OnDeleteClick" />
                 </StackPanel>
             </StackPanel>
         </Border>
 
         <StackPanel Grid.Row="2" Margin="0,12,0,0">
-            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" />
+            <TextBlock AutomationProperties.AutomationId="Roles.Message" x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" />
             <TextBlock Foreground="#44506A" Margin="0,4,0,0"
                        Text="اختر دورًا من الجدول لتعديل صلاحياته أو حذفه. الأدوار المخصّصة فقط قابلة للتعديل." />
         </StackPanel>

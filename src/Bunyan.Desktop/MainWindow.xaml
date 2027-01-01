@@ -43,10 +43,11 @@
                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GuardsText" />
 
                 <StackPanel Grid.Row="0" Grid.Column="2" Grid.RowSpan="4" VerticalAlignment="Center">
-                    <Button x:Name="UsersButton" Content="المستخدمون" Width="140" Height="30" Margin="0,0,0,6" Click="OnUsersClick" />
-                    <Button x:Name="RolesButton" Content="الأدوار والصلاحيات" Width="140" Height="30" Margin="0,0,0,6" Click="OnRolesClick" />
-                    <Button x:Name="AuditButton" Content="سجل التدقيق" Width="140" Height="30" Margin="0,0,0,6" Click="OnAuditClick" />
-                    <Button Content="إعادة الفحص" Width="140" Height="30" Click="OnRefreshClick" />
+                    <Button AutomationProperties.AutomationId="Main.Users" x:Name="UsersButton" Content="المستخدمون" Width="140" Height="30" Margin="0,0,0,6" Click="OnUsersClick" />
+                    <Button AutomationProperties.AutomationId="Main.Roles" x:Name="RolesButton" Content="الأدوار والصلاحيات" Width="140" Height="30" Margin="0,0,0,6" Click="OnRolesClick" />
+                    <Button AutomationProperties.AutomationId="Main.Audit" x:Name="AuditButton" Content="سجل التدقيق" Width="140" Height="30" Margin="0,0,0,6" Click="OnAuditClick" />
+                    <Button AutomationProperties.AutomationId="Main.Refresh" Content="إعادة الفحص" Width="140" Height="30" Margin="0,0,0,6" Click="OnRefreshClick" />
+                    <Button AutomationProperties.AutomationId="Main.SignOut" Content="تسجيل الخروج" Width="140" Height="30" Click="OnSignOutClick" />
                 </StackPanel>
             </Grid>
         </Border>
@@ -58,14 +59,14 @@
                     <RowDefinition />
                 </Grid.RowDefinitions>
                 <TextBlock Text="حالة النظام" FontSize="16" FontWeight="Bold" Margin="0,0,0,8" />
-                <TextBox Grid.Row="1" x:Name="StatusBox" IsReadOnly="True" BorderThickness="0"
+                <TextBox Grid.Row="1" AutomationProperties.AutomationId="Main.Status" x:Name="StatusBox" IsReadOnly="True" BorderThickness="0"
                          Background="#F5F7FA" FontFamily="Consolas" TextWrapping="NoWrap"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
             </Grid>
         </Border>
 
         <Border Grid.Row="3" Background="#E8EDF4" Padding="16,10">
-            <TextBlock x:Name="FooterText" Foreground="#0B1F3A" />
+            <TextBlock AutomationProperties.AutomationId="Main.Footer" x:Name="FooterText" Foreground="#0B1F3A" />
         </Border>
     </Grid>
 </Window>

@@ -10,7 +10,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <DataGrid x:Name="UsersGrid" AutoGenerateColumns="False" IsReadOnly="True"
+        <DataGrid AutomationProperties.AutomationId="Users.Grid" x:Name="UsersGrid" AutoGenerateColumns="False" IsReadOnly="True"
                   HeadersVisibility="Column" GridLinesVisibility="Horizontal" Background="White"
                   SelectionMode="Single" CanUserAddRows="False">
             <DataGrid.Columns>
@@ -41,33 +41,33 @@
 
                 <StackPanel Grid.Row="1">
                     <TextBlock Text="اسم المستخدم" Margin="0,0,0,4" />
-                    <TextBox x:Name="NewUserNameBox" Height="28" />
+                    <TextBox AutomationProperties.AutomationId="Users.NewUserName" x:Name="NewUserNameBox" Height="28" />
                 </StackPanel>
                 <StackPanel Grid.Row="1" Grid.Column="2">
                     <TextBlock Text="الاسم المعروض" Margin="0,0,0,4" />
-                    <TextBox x:Name="NewDisplayNameBox" Height="28" />
+                    <TextBox AutomationProperties.AutomationId="Users.NewDisplayName" x:Name="NewDisplayNameBox" Height="28" />
                 </StackPanel>
 
                 <StackPanel Grid.Row="2" Margin="0,10,0,0">
                     <TextBlock Text="كلمة المرور" Margin="0,0,0,4" />
-                    <PasswordBox x:Name="NewPasswordBox" Height="28" />
+                    <PasswordBox AutomationProperties.AutomationId="Users.NewPassword" x:Name="NewPasswordBox" Height="28" />
                 </StackPanel>
                 <StackPanel Grid.Row="2" Grid.Column="2" Margin="0,10,0,0">
                     <TextBlock Text="الدور" Margin="0,0,0,4" />
-                    <ComboBox x:Name="RoleCombo" Height="28" DisplayMemberPath="Name" />
+                    <ComboBox AutomationProperties.AutomationId="Users.Role" x:Name="RoleCombo" Height="28" DisplayMemberPath="Name" />
                 </StackPanel>
 
                 <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,14,0,0">
-                    <Button Content="إنشاء مستخدم" Width="140" Height="32" Margin="0,0,8,0" Click="OnCreateClick" />
-                    <Button Content="إعادة كلمة المرور" Width="150" Height="32" Margin="0,0,8,0" Click="OnResetClick" />
-                    <Button Content="تعطيل / تنشيط" Width="140" Height="32" Margin="0,0,8,0" Click="OnToggleActiveClick" />
-                    <Button Content="تغيير الدور" Width="120" Height="32" Click="OnChangeRoleClick" />
+                    <Button x:Name="CreateUserButton" AutomationProperties.AutomationId="Users.Create" Content="إنشاء مستخدم" Width="140" Height="32" Margin="0,0,8,0" Click="OnCreateClick" />
+                    <Button x:Name="ResetPasswordButton" AutomationProperties.AutomationId="Users.Reset" Content="إعادة كلمة المرور" Width="150" Height="32" Margin="0,0,8,0" Click="OnResetClick" />
+                    <Button x:Name="ToggleActiveButton" AutomationProperties.AutomationId="Users.ToggleActive" Content="تعطيل / تنشيط" Width="140" Height="32" Margin="0,0,8,0" Click="OnToggleActiveClick" />
+                    <Button x:Name="ChangeRoleButton" AutomationProperties.AutomationId="Users.ChangeRole" Content="تغيير الدور" Width="120" Height="32" Click="OnChangeRoleClick" />
                 </StackPanel>
             </Grid>
         </Border>
 
         <StackPanel Grid.Row="2" Margin="0,12,0,0">
-            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <TextBlock AutomationProperties.AutomationId="Users.Message" x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,6" />
             <TextBlock x:Name="HintText" Foreground="#44506A"
                        Text="اختر مستخدمًا من الجدول لتنفيذ إعادة كلمة المرور أو التعطيل أو تغيير الدور." />
         </StackPanel>

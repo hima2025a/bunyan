@@ -18,6 +18,7 @@ public sealed class PostingService(
     public async Task<Document> PostAsync(PostingRequest request, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.PostDocuments);
+        EnsureSameCompany(user, request.CompanyId);
         Validate(request);
         var hash = Hash(request);
 
@@ -89,6 +90,13 @@ public sealed class PostingService(
 
         await tx.CommitAsync(ct);
         return document;
+    }
+
+    /// <summary>لا يعمل مستخدم على بيانات شركة أخرى، حتى لو مرّر رقمها بنفسه.</summary>
+    internal static void EnsureSameCompany(IUserContext user, Guid companyId)
+    {
+        if (user.CompanyId is { } current && current != companyId)
+            throw new BunyanException(BunyanError.CompanyMismatch, "لا يمكن العمل على بيانات شركة أخرى.");
     }
 
     private static void Validate(PostingRequest request)

@@ -121,7 +121,8 @@ public sealed class CancellationTests
 
         Assert.Equal(BunyanError.PeriodNotOpen, closed.Error);
         Assert.Equal(BunyanError.InvalidRequest, reason.Error);
-        Assert.Equal(BunyanError.NotFound, other.Error);
+        // جلسة الشركة A مع طلب باسم الشركة B: يُرفض قبل الوصول إلى المستند.
+        Assert.Equal(BunyanError.CompanyMismatch, other.Error);
         await using var db = t.NewContext();
         Assert.Equal(1, await db.JournalEntries.CountAsync());
     }
