@@ -129,21 +129,25 @@ public sealed class CompatibilityTests
 
         await using var t = await TestDb.CreateAsync();
         await t.PostAsync(t.Request());
-        var copy = t.SqlitePath + ".bak";
-        await using (var source = new SqliteConnection($"Data Source={t.SqlitePath}"))
-        await using (var target = new SqliteConnection($"Data Source={copy}"))
-        {
-            await source.OpenAsync();
-            await target.OpenAsync();
-            source.BackupDatabase(target);
 
-            await using var check = target.CreateCommand();
-            check.CommandText = "PRAGMA integrity_check";
-            Assert.Equal("ok", (string?)await check.ExecuteScalarAsync());
-            check.CommandText = "SELECT COUNT(*) FROM \"JournalLines\"";
-            Assert.Equal(2L, (long)(await check.ExecuteScalarAsync())!);
+        // الاختبار يستدعي مسار المنتج نفسه (BackupService) لا نسخة يدوية من منطقه،
+        // فما يُختبر هنا هو ما يعمل على جهاز المستخدم فعلًا.
+        await using var db = t.NewContext();
+        var backups = new BackupService(db, t.Session, t.Authorizer, t.Audit(db));
+
+        var file = await backups.CreateAsync();
+        try
+        {
+            Assert.True(File.Exists(file.FullPath));
+
+            var check = backups.Verify(file.FileName);
+            Assert.True(check.Ok, check.Message);
+            Assert.Equal(1, check.Documents);
+            Assert.Equal(1, check.JournalEntries);
         }
-        SqliteConnection.ClearAllPools();
-        File.Delete(copy);
+        finally
+        {
+            File.Delete(file.FullPath);
+        }
     }
 }

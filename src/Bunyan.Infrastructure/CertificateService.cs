@@ -75,6 +75,8 @@ public sealed class CertificateService(
             throw new BunyanException(BunyanError.ProjectClosed, "المشروع مغلق، لا يُصدر له مستخلص.");
 
         var lines = BuildLines(request.Lines);
+        await EnsureSubcontractorAsync(request.PayeePartyId, ct);
+
         var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
             request.RetentionBasisPoints, request.AdvanceBasisPoints, lines, request.Kind, payeeName);
@@ -98,6 +100,7 @@ public sealed class CertificateService(
             ProjectId = project.Id,
             Kind = request.Kind,
             PayeeName = payeeName,
+            PayeePartyId = request.PayeePartyId,
             Year = year,
             Number = number + 1,
             PeriodFrom = request.PeriodFrom,
@@ -127,6 +130,8 @@ public sealed class CertificateService(
         if (certificate.Status != CertificateStatus.Draft)
             throw new BunyanException(BunyanError.CertificateNotEditable, "المستخلص ليس مسودة، لا يُعدّل.");
 
+        await EnsureSubcontractorAsync(request.PayeePartyId, ct);
+
         var lines = BuildLines(request.Lines);
         var payeeName = (request.PayeeName ?? "").Trim();
         var problems = CertificateRules.Check(request.PeriodFrom, request.PeriodTo,
@@ -139,6 +144,7 @@ public sealed class CertificateService(
         certificate.RetentionBasisPoints = request.RetentionBasisPoints;
         certificate.AdvanceBasisPoints = request.AdvanceBasisPoints;
         certificate.Notes = request.Notes;
+        certificate.PayeePartyId = request.PayeePartyId;
 
         db.CertificateLines.RemoveRange(certificate.Lines);
         certificate.Lines = lines;
@@ -317,4 +323,16 @@ public sealed class CertificateService(
         certificate.Notes, certificate.DocumentId,
         certificate.Lines.OrderBy(l => l.SortOrder).Select(l => new CertificateLineView(
             l.Id, l.SortOrder, l.Description, l.Unit, l.Quantity, l.UnitPrice, l.Amount)).ToList());
+
+    /// <summary>المقاول المختار يجب أن يكون في نفس الشركة ونوعه «مقاول باطن».</summary>
+    private async Task EnsureSubcontractorAsync(Guid? partyId, CancellationToken ct)
+    {
+        if (partyId is not { } id)
+            return;
+
+        var exists = await db.Parties.AnyAsync(p => p.CompanyId == CompanyId && p.Id == id
+                                                    && p.Kind == PartyKind.Subcontractor, ct);
+        if (!exists)
+            throw new BunyanException(BunyanError.InvalidRequest, "المقاول المختار غير موجود في دليل المقاولين.");
+    }
 }

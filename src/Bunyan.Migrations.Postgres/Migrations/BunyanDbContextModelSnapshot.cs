@@ -216,6 +216,9 @@ namespace Bunyan.Migrations.Postgres.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)");
 
+                    b.Property<Guid?>("PayeePartyId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly>("PeriodFrom")
                         .HasColumnType("date");
 

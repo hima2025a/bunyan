@@ -13,8 +13,10 @@ public enum CertificateStatus { Draft = 0, Approved = 1, Posted = 2, Cancelled =
 public sealed class Certificate : Entity
 {
     public Guid ProjectId { get; set; }
-    /// <summary>للمستخلصات غير العميل: اسم المقاول الفرعي أو جهة العمالة.</summary>
+    /// <summary>للمستخلصات غير العميل: اسم المقاول الفرعي أو جهة العمالة (يبقى نصًّا كما هو).</summary>
     public string PayeeName { get; set; } = "";
+    /// <summary>المقاول من دليل المقاولين إن اختير؛ الربط يُضاف بجانب الاسم النصي ولا يلغيه.</summary>
+    public Guid? PayeePartyId { get; set; }
     public CertificateKind Kind { get; set; } = CertificateKind.Client;
     public int Year { get; set; }
     public long Number { get; set; }

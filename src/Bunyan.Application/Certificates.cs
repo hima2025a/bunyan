@@ -57,7 +57,8 @@ public sealed record CreateCertificateRequest(
     int RetentionBasisPoints,
     int AdvanceBasisPoints,
     string? Notes,
-    IReadOnlyList<CertificateLineInput> Lines);
+    IReadOnlyList<CertificateLineInput> Lines,
+    Guid? PayeePartyId = null);
 
 public sealed record UpdateCertificateRequest(
     CertificateKind Kind,
@@ -67,7 +68,8 @@ public sealed record UpdateCertificateRequest(
     int RetentionBasisPoints,
     int AdvanceBasisPoints,
     string? Notes,
-    IReadOnlyList<CertificateLineInput> Lines);
+    IReadOnlyList<CertificateLineInput> Lines,
+    Guid? PayeePartyId = null);
 
 /// <summary>
 /// مستخلصات العملاء. التحرير بصلاحية إدارة البيانات الأساسية، والترحيل بصلاحية ترحيل المستندات،
