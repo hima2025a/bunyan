@@ -15,6 +15,7 @@ public sealed class SetupService(BunyanDbContext db, IPasswordHasher hasher, IAu
     [
         ("1110", "نقدية"),
         ("1120", "بنك"),
+        ("1140", "مخزون"),
         ("1210", "مدينون"),
         ("1230", "محتجز لدى العملاء"),
         ("1240", "دفعات مقدمة للمقاولين"),

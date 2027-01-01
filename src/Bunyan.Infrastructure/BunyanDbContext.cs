@@ -29,6 +29,9 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
+    public DbSet<StoreItem> StoreItems => Set<StoreItem>();
+    public DbSet<StoreDocument> StoreDocuments => Set<StoreDocument>();
+    public DbSet<StoreLine> StoreLines => Set<StoreLine>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -71,6 +74,42 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.HasOne<AppUser>().WithMany()
                 .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<StoreItem>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Unit).HasMaxLength(32).IsRequired();
+            e.Property(x => x.QuantityOnHand).HasPrecision(18, 3);
+        });
+
+        model.Entity<StoreDocument>(e =>
+        {
+            Tenant(e);
+            e.HasOne<Project>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ProjectId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<Document>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.DocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.Notes).HasMaxLength(512);
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.DocumentDate });
+            e.HasMany(x => x.Lines).WithOne()
+                .HasForeignKey(x => new { x.CompanyId, x.StoreDocumentId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<StoreLine>(e =>
+        {
+            Tenant(e);
+            e.HasOne<StoreItem>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.ItemId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.HasIndex(x => new { x.CompanyId, x.StoreDocumentId, x.SortOrder });
         });
 
         model.Entity<Supplier>(e =>

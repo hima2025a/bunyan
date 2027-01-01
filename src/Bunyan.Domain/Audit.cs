@@ -29,6 +29,9 @@ public enum AuditAction
     SupplierCreated = 23,
     PurchaseCreated = 24,
     PurchasePosted = 25,
+    StoreItemCreated = 26,
+    StoreDocumentCreated = 27,
+    StoreDocumentPosted = 28,
 }
 
 /// <summary>

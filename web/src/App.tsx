@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES, PURCHASE_STATUS,
+  api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type RoleSummary, type Supplier, type UserSummary,
+  type RoleSummary, type StoreDocument, type StoreItem, type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -156,6 +156,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'certificates', label: 'المستخلصات', permission: P.ViewAccounting },
     { id: 'movements', label: 'الدفعات والمحتجزات', permission: P.ViewAccounting },
     { id: 'purchases', label: 'المشتريات', permission: P.ViewAccounting },
+    { id: 'stores', label: 'المخازن', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -196,6 +197,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         )}
         {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'purchases' && <PurchasesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
+        {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -945,6 +947,161 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
               <label>التاريخ<input data-testid="purchase-date" value={form.invoiceDate} onChange={(e) => setForm({ ...form, invoiceDate: e.target.value })} /></label>
             </div>
             <button type="submit" data-testid="purchase-create">إنشاء الفاتورة</button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
+
+function StoresScreen({ canManage, canPost }: { canManage: boolean; canPost: boolean }) {
+  const [items, setItems] = useState<StoreItem[]>([]);
+  const [documents, setDocuments] = useState<StoreDocument[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [itemForm, setItemForm] = useState({ code: '', name: '', unit: 'شيكارة' });
+  const [form, setForm] = useState({ kind: '0', itemId: '', projectId: '', quantity: '1', unitCost: '' });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextItems, nextDocuments, nextProjects] = await Promise.all([
+        api.storeItems(), api.storeDocuments(), api.projects(),
+      ]);
+      setItems(nextItems);
+      setDocuments(nextDocuments);
+      setProjects(nextProjects);
+      setForm((current) => ({
+        ...current,
+        itemId: current.itemId || (nextItems[0]?.id ?? ''),
+        projectId: current.projectId || (nextProjects[0]?.id ?? ''),
+      }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function createItem(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createStoreItem(itemForm);
+      setItemForm({ code: '', name: '', unit: 'شيكارة' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function createDocument(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createStoreDocument({
+        kind: Number(form.kind),
+        projectId: form.kind === '1' ? form.projectId : null,
+        supplierId: null,
+        documentDate: '2027-01-15',
+        notes: null,
+        lines: [{ itemId: form.itemId, quantity: Number(form.quantity), unitCost: toMinor(form.unitCost || '0') }],
+      });
+      setForm({ ...form, quantity: '1', unitCost: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function post(id: string) {
+    try {
+      await api.postStoreDocument(id);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المخازن والصرف على المشروع</h2>
+      <p className="muted">التوريد يزيد الرصيد ويُحدّث متوسط التكلفة، والصرف يُخرج منه بالمتوسط ويُحمّل تكلفة المواد على المشروع.</p>
+      {error && <p className="error" data-testid="stores-error">{error}</p>}
+
+      <table data-testid="items-table">
+        <thead><tr><th>الكود</th><th>الصنف</th><th>الوحدة</th><th>الرصيد</th><th>متوسط التكلفة</th></tr></thead>
+        <tbody>
+          {items.map((item) => (
+            <tr key={item.id} data-testid={`item-${item.code}`}>
+              <td>{item.code}</td>
+              <td>{item.name}</td>
+              <td>{item.unit}</td>
+              <td>{item.quantityOnHand}</td>
+              <td>{money(item.averageCost)}</td>
+            </tr>
+          ))}
+          {items.length === 0 && <tr><td colSpan={5} className="muted">لا أصناف بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>حركات المخزن</h3>
+      <table data-testid="store-documents-table">
+        <thead><tr><th>التاريخ</th><th>النوع</th><th>المشروع</th><th>الإجمالي</th><th>الحالة</th><th /></tr></thead>
+        <tbody>
+          {documents.map((document) => (
+            <tr key={document.id} data-testid={`store-document-${document.kind}-${document.id}`}>
+              <td>{document.documentDate}</td>
+              <td>{STORE_KINDS[document.kind]}</td>
+              <td>{document.projectCode ?? '—'}</td>
+              <td>{money(document.total)}</td>
+              <td>{STORE_STATUS[document.status]}</td>
+              <td className="actions">
+                {canPost && document.status === 0 && <button onClick={() => post(document.id)}>ترحيل</button>}
+              </td>
+            </tr>
+          ))}
+          {documents.length === 0 && <tr><td colSpan={6} className="muted">لا حركات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <>
+          <form className="card inline" onSubmit={createItem} data-testid="item-form">
+            <h3>صنف جديد</h3>
+            <div className="row">
+              <label>الكود<input data-testid="item-code" value={itemForm.code} onChange={(e) => setItemForm({ ...itemForm, code: e.target.value })} required /></label>
+              <label>الاسم<input data-testid="item-name" value={itemForm.name} onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })} required /></label>
+            </div>
+            <label>الوحدة<input data-testid="item-unit" value={itemForm.unit} onChange={(e) => setItemForm({ ...itemForm, unit: e.target.value })} /></label>
+            <button type="submit" data-testid="item-create">إضافة الصنف</button>
+          </form>
+
+          <form className="card inline" onSubmit={createDocument} data-testid="store-form">
+            <h3>حركة مخزنية</h3>
+            <div className="row">
+              <label>النوع
+                <select data-testid="store-kind" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
+                  <option value="0">توريد</option>
+                  <option value="1">صرف على مشروع</option>
+                </select>
+              </label>
+              <label>الصنف
+                <select data-testid="store-item" value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })}>
+                  {items.map((item) => <option key={item.id} value={item.id}>{item.code} — {item.name}</option>)}
+                </select>
+              </label>
+            </div>
+            {form.kind === '1' && (
+              <label>المشروع
+                <select data-testid="store-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                  {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+                </select>
+              </label>
+            )}
+            <div className="row">
+              <label>الكمية<input data-testid="store-quantity" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} /></label>
+              <label>سعر الوحدة (للتوريد)<input data-testid="store-cost" value={form.unitCost} onChange={(e) => setForm({ ...form, unitCost: e.target.value })} /></label>
+            </div>
+            <button type="submit" data-testid="store-create">تسجيل الحركة</button>
           </form>
         </>
       )}

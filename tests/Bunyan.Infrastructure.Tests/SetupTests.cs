@@ -45,7 +45,7 @@ public sealed class SetupTests
         // دليل الحسابات الابتدائي: نقدية، بنك، مدينون، محتجز لدى العملاء، دفعات مقدمة للمقاولين،
         // دائنون، دفعات مقدمة من العملاء، محتجز مستحق للمقاولين، إيرادات، مصروفات، تكلفة المشروعات.
         var codes = await check.Accounts.OrderBy(a => a.Code).Select(a => a.Code).ToListAsync();
-        Assert.Equal(["1110", "1120", "1210", "1230", "1240", "2110", "2130", "2140", "4100", "5100", "5110", "5120"], codes);
+        Assert.Equal(["1110", "1120", "1140", "1210", "1230", "1240", "2110", "2130", "2140", "4100", "5100", "5110", "5120"], codes);
         Assert.Equal(12, await check.FiscalPeriods.CountAsync(p => p.Year == DateTime.UtcNow.Year));
         Assert.Equal(1, await check.Users.CountAsync());
 
@@ -103,7 +103,7 @@ public sealed class SetupTests
         // دليل الحسابات الابتدائي: نقدية، بنك، مدينون، محتجز لدى العملاء، دفعات مقدمة للمقاولين،
         // دائنون، دفعات مقدمة من العملاء، محتجز مستحق للمقاولين، إيرادات، مصروفات، تكلفة المشروعات.
         var codes = await check.Accounts.OrderBy(a => a.Code).Select(a => a.Code).ToListAsync();
-        Assert.Equal(["1110", "1120", "1210", "1230", "1240", "2110", "2130", "2140", "4100", "5100", "5110", "5120"], codes);
+        Assert.Equal(["1110", "1120", "1140", "1210", "1230", "1240", "2110", "2130", "2140", "4100", "5100", "5110", "5120"], codes);
         Assert.Equal(1, await check.Users.CountAsync());
         Assert.True((await check.Installations.SingleAsync()).IsComplete);
     }

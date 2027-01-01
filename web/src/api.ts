@@ -76,6 +76,18 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type StoreItem = {
+  id: string; code: string; name: string; unit: string; quantityOnHand: number; averageCost: number; isActive: boolean;
+};
+
+export type StoreDocument = {
+  id: string; kind: number; projectId: string | null; projectCode: string | null;
+  documentDate: string; status: number; total: number; lineCount: number; documentId: string | null;
+};
+
+export const STORE_KINDS = ['توريد', 'صرف على مشروع'];
+export const STORE_STATUS = ['مسودة', 'مُرحَّلة'];
+
 export type Supplier = { id: string; code: string; name: string; phone: string | null; taxNumber: string | null; isActive: boolean };
 
 export type PurchaseInvoice = {
@@ -182,6 +194,12 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  storeItems: () => request<StoreItem[]>('/api/store/items'),
+  createStoreItem: (body: unknown) => request<StoreItem>('/api/store/items', { method: 'POST', body: JSON.stringify(body) }),
+  storeDocuments: () => request<StoreDocument[]>('/api/store/documents'),
+  createStoreDocument: (body: unknown) => request<StoreDocument>('/api/store/documents', { method: 'POST', body: JSON.stringify(body) }),
+  postStoreDocument: (id: string) => request<StoreDocument>(`/api/store/documents/${id}/post`, { method: 'POST' }),
 
   suppliers: () => request<Supplier[]>('/api/suppliers'),
   createSupplier: (body: unknown) => request<Supplier>('/api/suppliers', { method: 'POST', body: JSON.stringify(body) }),

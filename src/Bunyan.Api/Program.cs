@@ -29,6 +29,7 @@ builder.Services.AddScoped<ICertificateService, CertificateService>();
 builder.Services.AddScoped<IFinanceMovementService, FinanceMovementService>();
 builder.Services.AddScoped<IProjectReportService, ProjectReportService>();
 builder.Services.AddScoped<IPurchaseService, PurchaseService>();
+builder.Services.AddScoped<IStoreService, StoreService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -238,6 +239,25 @@ app.MapPost("/api/purchases", (CreatePurchaseRequest request, IPurchaseService p
 
 app.MapPost("/api/purchases/{id:guid}/post", (Guid id, Guid? operationId, IPurchaseService purchases, CancellationToken ct) =>
     Guard(async () => Results.Ok(await purchases.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- المخازن ----------
+app.MapGet("/api/store/items", (IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.ItemsAsync(ct))));
+
+app.MapPost("/api/store/items", (CreateStoreItemRequest request, IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.CreateItemAsync(request, ct))));
+
+app.MapGet("/api/store/documents", (StoreDocumentKind? kind, Guid? projectId, IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.DocumentsAsync(kind, projectId, ct))));
+
+app.MapGet("/api/store/documents/{id:guid}", (Guid id, IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.GetAsync(id, ct))));
+
+app.MapPost("/api/store/documents", (CreateStoreDocumentRequest request, IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.CreateAsync(request, ct))));
+
+app.MapPost("/api/store/documents/{id:guid}/post", (Guid id, Guid? operationId, IStoreService stores, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await stores.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

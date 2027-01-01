@@ -109,6 +109,31 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await purchaseRow.getByRole('button', { name: 'ترحيل' }).click();
   await expect(purchaseRow).toContainText('مُرحَّلة');
 
+  // 3.10) المخازن: صنف ثم توريد ثم صرف على المشروع
+  await page.getByTestId('nav-stores').click();
+  await page.getByTestId('item-code').fill('IT-1');
+  await page.getByTestId('item-name').fill('أسمنت');
+  await page.getByTestId('item-create').click();
+  await expect(page.getByTestId('item-IT-1')).toBeVisible();
+
+  await page.getByTestId('store-quantity').fill('100');
+  await page.getByTestId('store-cost').fill('50');
+  await page.getByTestId('store-create').click();
+  await expect(page.getByTestId('store-documents-table')).toContainText('توريد');
+
+  await page.getByTestId('store-kind').selectOption('1');
+  await page.getByTestId('store-quantity').fill('40');
+  await page.getByTestId('store-create').click();
+  await expect(page.getByTestId('store-documents-table')).toContainText('صرف على مشروع');
+
+  const storeRows = page.getByTestId('store-documents-table').locator('tbody tr');
+  await expect(storeRows).toHaveCount(2);
+  for (const row of await storeRows.all()) {
+    if ((await row.innerText()).includes('مسودة')) await row.getByRole('button', { name: 'ترحيل' }).click();
+  }
+  await expect(page.getByTestId('store-documents-table')).not.toContainText('مسودة');
+  await expect(page.getByTestId('item-IT-1')).toContainText('60');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);
