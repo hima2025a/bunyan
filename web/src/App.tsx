@@ -1233,9 +1233,11 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
         notes: null,
         allocations: allocations.length > 0 ? allocations : null,
       });
+      // بعد الحفظ: لو لوحة المستندات المفتوحة مفتوحة تُحدَّث فورًا، فيرى المستخدم ما تخصّص وما تبقّى.
+      const paidParty = form.partyName;
       setForm({ ...form, partyName: '', amount: '', reference: '' });
-      setOpenDocuments([]);
       setAllocationAmounts({});
+      setOpenDocuments(openDocuments.length > 0 ? await api.openDocuments(paidParty) : []);
       await load();
     } catch (failure) {
       setError(describe(failure));

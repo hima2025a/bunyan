@@ -172,10 +172,9 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('allocation-فاتورة مشتريات').fill('2000');
   await page.getByTestId('payment-create').click();
 
-  // بعد السداد: المتبقي على المستند نزل بمقدار التخصيص
-  await page.getByTestId('payment-party').fill('مورد الحديد');
-  await page.getByTestId('payment-open-documents').click();
+  // بعد الحفظ: نفس اللوحة تُحدَّث تلقائيًا فتُظهر المخصَّص والمتبقي، بدل أن تختفي.
   await expect(page.getByTestId('open-documents-table')).toContainText('٢٬٠٠٠');
+  await expect(page.getByTestId('open-documents-table')).toContainText('٩٨٬٠٠٠');
 
   await expect(page.getByTestId('payments-table')).toContainText('مورد الحديد');
   await expect(page.getByTestId('balance-مورد الحديد')).toContainText('٥٬٠٠٠');
