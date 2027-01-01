@@ -26,6 +26,13 @@ public sealed class TestDb : IAsyncDisposable
     public Guid AdministratorRoleId { get; private set; }
     public const string AdministratorPassword = "Test-Admin-2027";
 
+    public static UserSession SessionFor(Guid userId, Guid companyId, Permission permissions, string name = "مستخدم")
+    {
+        var session = new UserSession();
+        session.SignIn(new AppUser { Id = userId, CompanyId = companyId, DisplayName = name }, permissions);
+        return session;
+    }
+
     /// <summary>جلسة مستخدم إداري كامل الصلاحيات، تُستخدم في اختبارات الترحيل والإلغاء.</summary>
     public UserSession Session { get; private set; } = new();
 
@@ -84,6 +91,8 @@ public sealed class TestDb : IAsyncDisposable
         await db.SaveChangesAsync();
 
         var role = Role.Administrator(a.Id);
+        var accountant = Role.Accountant(a.Id);
+        var viewer = Role.Viewer(a.Id);
         var administrator = new AppUser
         {
             CompanyId = a.Id,
@@ -95,7 +104,7 @@ public sealed class TestDb : IAsyncDisposable
             CreatedAtUtc = DateTime.UtcNow,
             RoleId = role.Id,
         };
-        db.AddRange(role, administrator);
+        db.AddRange(role, accountant, viewer, administrator);
         await db.SaveChangesAsync();
 
         (CompanyA, CompanyB, CashA, RevenueA, ProjectB) = (a.Id, b.Id, cash.Id, revenue.Id, projectB.Id);

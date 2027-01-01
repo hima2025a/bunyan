@@ -1,4 +1,6 @@
 using System.Windows;
+using Bunyan.Application;
+using Bunyan.Domain;
 using Bunyan.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _services = services;
+
+        var user = services.GetRequiredService<IUserContext>();
+        UsersButton.Visibility = user.Has(Permission.ManageUsers) ? Visibility.Visible : Visibility.Collapsed;
+        FooterText.Text = $"المستخدم: {user.DisplayName} | المستندات: {status.Documents} | القيود: {status.JournalEntries}";
+
         Show(status);
     }
 
@@ -22,10 +29,20 @@ public partial class MainWindow : Window
         DatabaseText.Text = status.Database;
         MigrationsText.Text = status.AppliedMigrations.ToString();
         GuardsText.Text = $"{status.InstalledGuards.Count} مركّبة، {status.MissingGuards.Count} ناقصة";
-        FooterText.Text = $"المستندات: {status.Documents} | القيود: {status.JournalEntries}";
+        var user = _services.GetRequiredService<IUserContext>();
+        FooterText.Text = $"المستخدم: {user.DisplayName} | المستندات: {status.Documents} | القيود: {status.JournalEntries}";
         StatusBox.Text = status.IsHealthy
             ? "القاعدة سليمة: كل الـMigrations مطبقة وكل الحمايات مركّبة."
             : $"مشاكل: migrations معلّقة ({status.PendingMigrations.Count})، حمايات ناقصة ({status.MissingGuards.Count}).";
+    }
+
+    private void OnUsersClick(object sender, RoutedEventArgs e)
+    {
+        var window = new UsersWindow(_services.GetRequiredService<IUserManagementService>())
+        {
+            Owner = this,
+        };
+        window.ShowDialog();
     }
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e)

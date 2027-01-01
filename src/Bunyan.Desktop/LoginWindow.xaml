@@ -1,0 +1,30 @@
+<Window x:Class="Bunyan.Desktop.LoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="BUNYAN | تسجيل الدخول" Width="440" Height="380" MinWidth="400" MinHeight="340"
+        FlowDirection="RightToLeft" WindowStartupLocation="CenterScreen" Background="#F5F7FA">
+    <Grid Margin="28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="BUNYAN | بُنيان" FontSize="24" FontWeight="Bold" Foreground="#0B1F3A" />
+        <TextBlock Grid.Row="1" Text="تسجيل الدخول" FontSize="14" Foreground="#44506A" Margin="0,4,0,18" />
+
+        <StackPanel Grid.Row="2">
+            <TextBlock Text="اسم المستخدم" FontWeight="Bold" Margin="0,0,0,4" />
+            <TextBox x:Name="UserNameBox" Height="32" Margin="0,0,0,12" />
+
+            <TextBlock Text="كلمة المرور" FontWeight="Bold" Margin="0,0,0,4" />
+            <PasswordBox x:Name="PasswordBox" Height="32" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="3" Margin="0,12,0,0">
+            <TextBlock x:Name="MessageText" Foreground="#8A2B2B" TextWrapping="Wrap" Margin="0,0,0,8" />
+            <Button x:Name="SignInButton" Content="دخول" Height="38" Click="OnSignInClick" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</Window>

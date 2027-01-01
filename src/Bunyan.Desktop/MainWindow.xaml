@@ -42,8 +42,10 @@
                 <TextBlock Grid.Row="3" Grid.Column="0" Text="الحمايات المركّبة:" FontWeight="Bold" Margin="0,0,12,0" />
                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="GuardsText" />
 
-                <Button Grid.Row="0" Grid.Column="2" Grid.RowSpan="4" Content="إعادة الفحص"
-                        Width="120" Height="34" VerticalAlignment="Center" Click="OnRefreshClick" />
+                <StackPanel Grid.Row="0" Grid.Column="2" Grid.RowSpan="4" VerticalAlignment="Center">
+                    <Button Content="إعادة الفحص" Width="130" Height="32" Margin="0,0,0,8" Click="OnRefreshClick" />
+                    <Button x:Name="UsersButton" Content="المستخدمون" Width="130" Height="32" Click="OnUsersClick" />
+                </StackPanel>
             </Grid>
         </Border>
 

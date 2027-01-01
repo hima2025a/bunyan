@@ -29,9 +29,33 @@ public partial class App : System.Windows.Application
                 status = await DatabaseBootstrapper.InitializeAsync(db);
 
             _services = BuildServices(options);
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            var setup = _services.GetRequiredService<ISetupService>();
+            if (!(await setup.GetStateAsync()).IsComplete)
+            {
+                var wizard = new SetupWizardWindow(setup);
+                if (wizard.ShowDialog() != true)
+                {
+                    Shutdown();
+                    return;
+                }
+
+                // إعادة الفحص بعد التجهيز حتى تُقرأ الأعداد الصحيحة.
+                await using var refreshed = new BunyanDbContext(options);
+                status = await DatabaseBootstrapper.VerifyAsync(refreshed);
+            }
+
+            var login = new LoginWindow(_services.GetRequiredService<IAuthenticationService>());
+            if (login.ShowDialog() != true)
+            {
+                Shutdown();
+                return;
+            }
 
             var window = new MainWindow(status, _services);
             MainWindow = window;
+            ShutdownMode = ShutdownMode.OnMainWindowClose;
             window.Show();
         }
         catch (DatabaseStartupException failure)
@@ -67,6 +91,7 @@ public partial class App : System.Windows.Application
             .AddSingleton<IPasswordHasher>(_ => new PasswordHasher())
             .AddTransient<ISetupService, SetupService>()
             .AddTransient<IAuthenticationService, AuthenticationService>()
+            .AddTransient<IUserManagementService, UserManagementService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();
