@@ -1,0 +1,75 @@
+namespace Bunyan.Domain;
+
+public enum DocumentStatus { Draft = 0, Posted = 1, Cancelled = 2 }
+
+public interface ICompanyOwned { Guid CompanyId { get; } }
+
+public abstract class Entity : ICompanyOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid CompanyId { get; set; }
+    public long Version { get; set; }
+}
+
+public sealed class Currency
+{
+    public string Code { get; set; } = "";
+    public int MinorUnits { get; set; }
+}
+
+public sealed class Company
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public string Name { get; set; } = "";
+    public string CountryCode { get; set; } = "";
+    public string CurrencyCode { get; set; } = "";
+}
+
+public sealed class Project : Entity
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class Account : Entity
+{
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public bool IsPostable { get; set; } = true;
+}
+
+public sealed class Document : Entity
+{
+    public string DocType { get; set; } = "";
+    public int Year { get; set; }
+    public long Number { get; set; }
+    public DateTime DocDateUtc { get; set; }
+    public DocumentStatus Status { get; set; }
+    public Guid OperationId { get; set; }
+    public Guid? ProjectId { get; set; }
+}
+
+public sealed class DocumentSequence
+{
+    public Guid CompanyId { get; set; }
+    public string DocType { get; set; } = "";
+    public int Year { get; set; }
+    public long LastNumber { get; set; }
+}
+
+public sealed class JournalEntry : Entity
+{
+    public Guid DocumentId { get; set; }
+    public string EntryPurpose { get; set; } = "Post";
+    public Guid? ReversesEntryId { get; set; }
+    public List<JournalLine> Lines { get; set; } = [];
+}
+
+public sealed class JournalLine : Entity
+{
+    public Guid EntryId { get; set; }
+    public Guid AccountId { get; set; }
+    public Guid? ProjectId { get; set; }
+    public long Debit { get; set; }
+    public long Credit { get; set; }
+}

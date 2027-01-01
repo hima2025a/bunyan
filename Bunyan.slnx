@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/Bunyan.Domain/Bunyan.Domain.csproj" />
+  <Project Path="src/Bunyan.Application/Bunyan.Application.csproj" />
+  <Project Path="src/Bunyan.Infrastructure/Bunyan.Infrastructure.csproj" />
+  <Project Path="src/Bunyan.Migrations.Sqlite/Bunyan.Migrations.Sqlite.csproj" />
+  <Project Path="src/Bunyan.Migrations.Postgres/Bunyan.Migrations.Postgres.csproj" />
+  <Project Path="src/Bunyan.Desktop/Bunyan.Desktop.csproj" />
+  <Project Path="tests/Bunyan.Infrastructure.Tests/Bunyan.Infrastructure.Tests.csproj" />
+</Solution>
