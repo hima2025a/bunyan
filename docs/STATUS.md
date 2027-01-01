@@ -1,35 +1,166 @@
-# حالة BUNYAN
+# حالة BUNYAN | بُنيان
 
-## المرحلة 0: **غير مكتملة**
+## المرحلة 0: **ليست مكتملة بعد** — كل الاختبارات المحلية ناجحة، والمتبقي تشغيل CI على GitHub وبناء/تشغيل فعلي على Windows.
 
-### مكتوب
-- [x] PostingService: إعادة المحاولة الآمنة، ترقيم ذري، فحص الفترة والحسابات
-- [x] CancellationService: قيد عكسي ومنع التكرار
-- [x] Triggers لـSQLite وPostgreSQL، وRestrict على كل العلاقات
-- [x] تطابق CompanyId وProjectId (خدمة + مفاتيح مركبة + Trigger)
-- [x] اختبارات xUnit، وworkflows، وتعليمات التشغيل
+آخر تحديث: 1 يناير 2027.
 
-### نتائج فعلية
+## بيئة التشغيل التي نُفِّذت فيها النتائج أدناه
+
+| العنصر | القيمة |
+|---|---|
+| .NET SDK | 10.0.405 (مثبَّت بـ`dotnet-install.sh --channel 10.0`) |
+| EF Core | 10.0.16 وقت التشغيل، وأداة `dotnet-ef` 10.0.0 (من `.config/dotnet-tools.json`) |
+| PostgreSQL | 17.12 (سيرفر حقيقي على 127.0.0.1:5432) |
+| SQLite | مكتبة Microsoft.Data.Sqlite مع EF Core، مع `Foreign Keys=True` في الاختبارات |
+| نظام التشغيل | Linux x64 (لا يوجد Windows في بيئة التنفيذ) |
+
+## ما تم تنفيذه
+
+### 1) Migrations حقيقية للمزودين
+- `src/Bunyan.Migrations.Sqlite/Migrations/20270101123446_InitialCreate.cs` — الجداول والفهارس والعلاقات.
+- `src/Bunyan.Migrations.Postgres/Migrations/20270101123450_InitialCreate.cs` — نفس النموذج لـPostgreSQL.
+- `20270101123500_DatabaseGuards` في كل مزود: تركيب كل الـTriggers من داخل الـMigration نفسها.
+  الـSQL مصدره واحد (`DatabaseGuards.cs`)، فالـMigration لا تنسخ نسخة ثانية منه.
+- الـMigrations محفوظة في المستودع، و`dotnet ef migrations has-pending-model-changes` يقول «No changes» للمزودين.
+
+### 2) الحماية في القاعدة (Triggers) — بنفس القواعد على المزودين
+| الحماية | SQLite | PostgreSQL |
+|---|---|---|
+| إدراج مستند ملغي أو مكرر أو بسنة لا تطابق تاريخه، أو بمشروع شركة أخرى | `trg_doc_insert` | `trg_doc_insert` |
+| حذف مستند غير مسودة | `trg_doc_delete` | `trg_doc_delete` |
+| تعديل أي عمود محمي في مستند مُرحَّل (CompanyId, OperationId, Number, DocType, Year, DocDate, CreatedAtUtc, RequestHash, ProjectId, Id) | `trg_doc_update` | `trg_doc_update` |
+| الإلغاء بدون قيد عكسي مُقفل بسبب مكتوب | `trg_doc_update` | `trg_doc_update` |
+| إلغاء مسودة | `trg_doc_draft_cancel` | `trg_doc_draft_cancel` |
+| قيد مُقفل عند الإدراج، أو مكرر، أو لمستند شركة أخرى، أو عكس بلا أصل | `trg_entry_insert` | `trg_entry_insert` |
+| فترة مغلقة | `trg_entry_period` | `trg_entry_period` |
+| حذف قيد | `trg_entry_delete` | `trg_entry_delete` |
+| تعديل قيد مُقفل أو فتحه أو تغيير أطرافه | `trg_entry_update` | `trg_entry_update` |
+| قفل قيد غير متوازن أو أقل من سطرين | `trg_entry_balance` | `trg_entry_balance` |
+| قيد عكسي لا يطابق الأصل سطرًا بسطر | `trg_entry_mirror` | `trg_entry_mirror` |
+| إضافة سطر لقيد مُقفل أو لقيد شركة أخرى | `trg_line_insert` | `trg_line_insert` |
+| سطر بحساب/مشروع من شركة أخرى، أو مشروع مختلف عن مشروع المستند | `trg_line_project` | `trg_line_project` |
+| حذف أو تعديل سطر | `trg_line_delete` / `trg_line_update` | `trg_line_delete` / `trg_line_update` |
+| `TRUNCATE` (يتجاوز Triggers الصفوف) | — | `trg_*_truncate` |
+
+## نتائج فعلية (كل رقم مأخوذ من تشغيل حقيقي)
+
 | الفحص | SQLite | PostgreSQL |
 |---|---|---|
-| Build | لم يُشغّل | لم يُشغّل |
-| اختبارات المشروع | لم تُشغّل | لم تُشغّل |
-| Migrations: إنشاء وتطبيق | لم يُنفذ | لم يُنفذ |
-| النسخ والاستعادة | لم يُشغّل | لم يُشغّل |
-| محاكاة SQL للـTriggers (Python، مخطط يدوي) | 36 من 36 | لم تُشغّل |
+| `dotnet restore Bunyan.slnx` | ناجح | ناجح |
+| `dotnet build Bunyan.slnx -c Release` (7 مشاريع، بما فيها WPF) | 0 تحذير، 0 خطأ | نفس البناء |
+| `dotnet ef migrations has-pending-model-changes` | No changes | No changes |
+| اختبارات المشروع | **43 ناجح، 0 فاشل** | **43 ناجح، 0 فاشل** |
+| قاعدة جديدة من الصفر بـ`dotnet ef database update` | 9 جداول + 14 Trigger | 9 جداول + 17 Trigger |
+| ترقية قاعدة فيها بيانات بـMigration جديدة | البيانات كما هي: 1/1/2 ومجموع المدين 123450 | نفس النتيجة |
+| مقارنة المخطط بين المزودين | متطابق | متطابق |
+| نسخ احتياطي واستعادة | `.backup` + `integrity_check` = ok، الصفوف والـTriggers سليمة | `pg_dump -Fc` (41224 بايت) + `pg_restore`، الصفوف سليمة، والتلاعب مرفوض بعد الاستعادة |
 
-السبب: بيئة الكتابة بلا .NET SDK ولا PostgreSQL ولا إنترنت.
+تفصيل الاختبارات (43):
 
-### شروط الإغلاق
-- [ ] ملفات Migrations محفوظة في المشروع للمزودين
-- [ ] Build ناجح على Windows
-- [ ] كل الاختبارات ناجحة على SQLite وPostgreSQL
-- [ ] تطبيق Migrations والنسخ والاستعادة ناجح في Actions
+| الملف | العدد | التغطية |
+|---|---|---|
+| `PostingTests` | 6 | إعادة الطلب بنفس OperationId، بيانات مختلفة، ترقيم متوازٍ، فترة مغلقة، مشروع/شركة السطر |
+| `CancellationTests` | 8 | الشروط السبعة المطلوبة + انعكاس سطر بسطر + مساواة المدين بالدائن + إلغاءان متزامنان + فشل في المنتصف |
+| `SqlGuardTests` | 11 | هجوم SQL مباشر: كل عمود في المستند، الحذف والتعديل، الإقفال، العكس غير المطابق، السنة، TRUNCATE/INSERT OR REPLACE |
+| `CompatibilityTests` | 9 | الذرية، الترقيم، الأعمدة، الدقة، الوقت UTC، النسخ الاحتياطي |
+| `ConcurrencyIsolationTests` | 6 | تزامن الترقيم، تكرار OperationId، تسرّب بيانات الشركات، الربط بمشروع/قيد شركة أخرى، والعزل بدون مفاتيح أجنبية |
+| `MigrationTests` | 3 | الـMigrations وحدها تبني قاعدة محمية، تطابق الحمايات بين المزودين، تطابق العلاقات والفهارس |
 
-## حدود معروفة
-- من يملك ملف SQLite يستطيع حذف الـTriggers.
-- فحص المستندات المرتبطة عند الإلغاء (مثل التحصيل) يأتي مع وحداتها.
-- لا يوجد بعد مستخدم أو صلاحيات، فلا يُسجل من ألغى (المرحلة 1).
+### أمثلة من مخرجات حقيقية
+
+```
+$ dotnet test tests/Bunyan.Infrastructure.Tests
+Passed!  - Failed: 0, Passed: 43, Skipped: 0, Total: 43
+
+$ BUNYAN_TEST_PROVIDER=postgres dotnet test tests/Bunyan.Infrastructure.Tests
+Passed!  - Failed: 0, Passed: 43, Skipped: 0, Total: 43
+
+$ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
+الجداول: متطابق
+الأعمدة: متطابق (57 عمودًا في كل مزود)
+الفهارس (27): متطابق
+المفاتيح الأجنبية (14): متطابق
+الـTriggers (14): متطابق
+النتيجة: المزودان متطابقان.
+```
+
+## المشاكل التي كانت موجودة وأُصلحت
+
+1. **لا توجد Migrations إطلاقًا.** أُضيفت الأولى للمزودين، ومعها `DatabaseInitializer` يطبّقها.
+2. **الـTriggers كانت تُركَّب خارج الـMigrations**، فأي قاعدة تُبنى بـ`dotnet ef database update` كانت بلا حماية.
+   الآن الحماية داخل الـMigration نفسها، و`DatabaseGuards.InstallAsync` بقي للإصلاح فقط.
+3. **فرق حقيقي بين المزودين**: نسخة PostgreSQL من `trg_doc_insert` و`trg_entry_insert` كانت تفحص أقل من نسخة SQLite
+   (لا فحص تكرار ولا قيد عكسي بلا أصل). صار الشرطان متطابقين نصًّا وسلوكًا، ويوجد اختبار يقارن الأسماء المركّبة في القاعدتين.
+4. **العزل كان يعتمد على المفاتيح الأجنبية وحدها.** من يفتح ملف SQLite بـ`sqlite3` تكون المفاتيح الأجنبية معطلة عنده افتراضيًا،
+   فيمكن ربط سطر بشركة أخرى. أُضيفت فحوص الشركة داخل `trg_entry_insert` و`trg_line_insert` و`trg_line_project`،
+   ويوجد اختبار يشغّل نفس الهجوم على اتصال بلا `Foreign Keys=True` ويؤكد الرفض.
+5. **معالجة الفشل في الخدمتين**: `catch` كان يعيد الاستعلام داخل نفس المعاملة. كانت تعمل بفضل Savepoints في EF،
+   لكنها تنهار لو جاء الفشل من `Commit`. أُعيدت هيكلة `PostingService` و`CancellationService` بحيث تُغلق المعاملة قبل
+   أي استعلام إضافي، مع اختبار يفشل في منتصف الإلغاء ويؤكد أن القيد العكسي والحالة لم يُحفظا.
+6. **`CancellationService`** كان يفترض وجود قيد أصلي بـ`SingleAsync` (استثناء غير معروف للمستدعي). صار خطأ واضحًا (`NotFound`).
+7. **الاختبارات كانت تُقبل قيم `0/1` للنوع المنطقي**، وهي تعمل على SQLite وتفشل على PostgreSQL. كل الاختبارات الجديدة تُمرّر
+   القيم كباراميترات، لا كنصوص حرفية.
+8. **قاعدة السنة**: كان ممكن إدخال مستند بـ`Year` لا يطابق `DocDate`، فيختل ترقيم السنة. صار الـTrigger يرفض ذلك.
+
+## المشاكل المتبقية والمعروفة
+
+1. **GitHub Actions لم يُشغّل ولا مرة.** حساب المستودع الخاص يرفض Actions بسبب الفاتورة/الحد الائتماني.
+   ما يُفتحه: إضافة طريقة دفع أو رفع حد الإنفاق في Settings → Billing، أو تحويل المستودع إلى عام.
+   الملفات جاهزة ومختبرة منطقيًا فقط؛ لم أرَ تشغيلًا أخضر ولن أدّعي أنه حدث.
+2. **لم يُشغّل على Windows فعليًا.** البناء الكامل (بما فيه WPF) نجح على Linux بـ`EnableWindowsTargeting`,
+   وهذا يثبت أن الكود يُترجم، لكنه لا يثبت التشغيل أو التصميم على Windows 10 أو Visual Studio 2026.
+3. **من يملك ملف SQLite يستطيع حذف الـTriggers** (`DROP TRIGGER`) أو تعطيل المفاتيح الأجنبية. الحماية تمنع الخطأ لا العبث المتعمد.
+   من يملك قاعدة PostgreSQL بصلاحية المالك يستطيع كذلك `ALTER TABLE ... DISABLE TRIGGER`.
+4. **`dotnet ef database update` يطبّق الجداول والـTriggers، لكن لا يزرع بيانات** (عملات، شركة، حسابات، فترات). الزرع يبقى مسؤولية التطبيق.
+5. **فحص المستندات المرتبطة عند الإلغاء** (مثل تحصيل على مستخلص) ينتظر وحداته في المراحل التالية.
+6. **لا يوجد مستخدمون ولا صلاحيات**، فمن ألغى لا يُسجَّل في سجل تدقيق بشري؛ الـTrigger يضمن وجود قيد عكسي مُقفل وسبب مكتوب فقط (المرحلة 1).
+7. **قفل المستند في PostgreSQL** يعتمد على `SELECT ... FOR UPDATE`. في SQLite لا يوجد قفل صفوف، والاعتماد على كاتب واحد؛
+   الاختبارات المتزامنة نجحت لكن SQLite ليس قاعدة تعدد كتابة حقيقي.
+
+## كيف تشغّل المشروع على Windows 10 مع Visual Studio 2026 و .NET 10
+
+1. **المتطلبات**: Windows 10 64-bit مدعوم (أو ESU)، وVisual Studio 2026 مع workload «‎.NET desktop development».
+   تحقّق من الـSDK:
+   ```
+   dotnet --list-sdks
+   ```
+   يجب أن يظهر سطر يبدأ بـ`10.0.`.
+2. **من سطر الأوامر** (PowerShell في فولدر المشروع، حيث `Bunyan.slnx`):
+   ```powershell
+   dotnet restore Bunyan.slnx
+   dotnet tool restore
+   dotnet build Bunyan.slnx -c Release
+   dotnet test tests/Bunyan.Infrastructure.Tests
+   ```
+3. **من Visual Studio 2026**: افتح `Bunyan.slnx`، اجعل `Bunyan.Desktop` هو Startup Project، ثم F5.
+   الاختبارات من Test Explorer تعمل على SQLite افتراضيًا.
+4. **قاعدة SQLite محلية**:
+   ```powershell
+   $env:BUNYAN_SQLITE = "Data Source=bunyan.db"
+   dotnet ef database update --project src/Bunyan.Migrations.Sqlite
+   ```
+5. **اختبارات PostgreSQL** (اختيارية، تحتاج سيرفر 17 وصلاحية إنشاء قواعد):
+   ```powershell
+   $env:BUNYAN_POSTGRES = "Host=localhost;Username=postgres;Password=<password>"
+   $env:BUNYAN_TEST_PROVIDER = "postgres"
+   dotnet test tests/Bunyan.Infrastructure.Tests
+   Remove-Item Env:BUNYAN_TEST_PROVIDER
+   ```
+6. **بعد أي تغيير في النموذج**:
+   ```powershell
+   .\scripts\add-migrations.ps1 AddSomethingDescriptive
+   ```
+   على Linux/macOS: `./scripts/add-migrations.sh AddSomethingDescriptive`.
+
+## شروط الإغلاق
+
+- [x] ملفات Migrations محفوظة في المشروع للمزودين
+- [x] قاعدة جديدة تُبنى من الصفر بالـMigrations وتكون محمية
+- [x] كل الاختبارات ناجحة على SQLite وPostgreSQL (43/43 لكل مزود)
+- [x] الترقية بلا فقد بيانات
+- [x] النسخ والاستعادة ناجحة محليًا على المزودين
+- [ ] Build وتشغيل فعلي على Windows 10
+- [ ] تشغيل GitHub Actions أخضر (موقوف على فاتورة المستودع الخاص)
 
 ## غير منفذ
-المراحل 1 إلى 9 كما في V2.1.
+المراحل 1 إلى 9 كما في V2.1. لا عملاء ولا مشروعات ولا مصروفات ولا مستخلصات في هذه المرحلة.

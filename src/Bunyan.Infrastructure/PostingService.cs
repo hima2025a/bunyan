@@ -6,7 +6,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bunyan.Infrastructure;
 
-/// <summary>استخدم DbContext جديدًا لكل عملية.</summary>
+/// <summary>
+/// الترحيل = مستند + قيد متوازن، في معاملة واحدة. استخدم DbContext جديدًا لكل عملية.
+/// أي فشل في المنتصف (مفتاح أجنبي، Trigger، تكرار) يُلغي المعاملة كلها:
+/// لا مستند، ولا قيد، ولا رقم مستهلك من المسلسل.
+/// </summary>
 public sealed class PostingService(BunyanDbContext db) : IPostingService
 {
     public async Task<Document> PostAsync(PostingRequest request, CancellationToken ct = default)
@@ -16,61 +20,68 @@ public sealed class PostingService(BunyanDbContext db) : IPostingService
 
         try
         {
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-            if (await FindAsync(request, ct) is { } existing)
-                return SameOrThrow(existing, hash);
-
-            await db.EnsurePeriodOpenAsync(request.CompanyId, request.DocDate, ct);
-            await EnsureAccountsAsync(request, ct);
-
-            var document = new Document
-            {
-                CompanyId = request.CompanyId,
-                DocType = request.DocType,
-                Year = request.DocDate.Year,
-                Number = await NextNumberAsync(request, ct),
-                DocDate = request.DocDate,
-                CreatedAtUtc = DateTime.UtcNow,
-                Status = DocumentStatus.Posted,
-                OperationId = request.OperationId,
-                RequestHash = hash,
-                ProjectId = request.ProjectId,
-            };
-            db.Documents.Add(document);
-
-            var entry = new JournalEntry
-            {
-                CompanyId = request.CompanyId,
-                DocumentId = document.Id,
-                EntryDate = request.DocDate,
-            };
-            entry.Lines.AddRange(request.Lines.Select(l => new JournalLine
-            {
-                CompanyId = request.CompanyId,
-                EntryId = entry.Id,
-                AccountId = l.AccountId,
-                ProjectId = l.ProjectId ?? request.ProjectId,
-                Debit = l.Debit,
-                Credit = l.Credit,
-            }));
-            db.JournalEntries.Add(entry);
-            await db.SaveChangesAsync(ct);
-
-            entry.IsSealed = true;
-            await db.SaveChangesAsync(ct);
-
-            await tx.CommitAsync(ct);
-            return document;
+            return await PostInTransactionAsync(request, hash, ct);
         }
         catch (DbUpdateException)
         {
-            // طلب متزامن بنفس OperationId سبقنا: المعاملة أُلغيت والرقم لم يُستهلك.
+            // المعاملة أُغلقت قبل الوصول إلى هنا (Savepoint أو Rollback)، فالقاعدة كما كانت.
+            // طلب متزامن بنفس OperationId سبقنا: نُعيد نتيجته بدل الخطأ.
             db.ChangeTracker.Clear();
             if (await FindAsync(request, ct) is { } winner)
                 return SameOrThrow(winner, hash);
             throw;
         }
+    }
+
+    private async Task<Document> PostInTransactionAsync(
+        PostingRequest request, string hash, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+
+        if (await FindAsync(request, ct) is { } existing)
+            return SameOrThrow(existing, hash);
+
+        await db.EnsurePeriodOpenAsync(request.CompanyId, request.DocDate, ct);
+        await EnsureAccountsAsync(request, ct);
+
+        var document = new Document
+        {
+            CompanyId = request.CompanyId,
+            DocType = request.DocType,
+            Year = request.DocDate.Year,
+            Number = await NextNumberAsync(request, ct),
+            DocDate = request.DocDate,
+            CreatedAtUtc = DateTime.UtcNow,
+            Status = DocumentStatus.Posted,
+            OperationId = request.OperationId,
+            RequestHash = hash,
+            ProjectId = request.ProjectId,
+        };
+        db.Documents.Add(document);
+
+        var entry = new JournalEntry
+        {
+            CompanyId = request.CompanyId,
+            DocumentId = document.Id,
+            EntryDate = request.DocDate,
+        };
+        entry.Lines.AddRange(request.Lines.Select(l => new JournalLine
+        {
+            CompanyId = request.CompanyId,
+            EntryId = entry.Id,
+            AccountId = l.AccountId,
+            ProjectId = l.ProjectId ?? request.ProjectId,
+            Debit = l.Debit,
+            Credit = l.Credit,
+        }));
+        db.JournalEntries.Add(entry);
+        await db.SaveChangesAsync(ct);
+
+        entry.IsSealed = true;
+        await db.SaveChangesAsync(ct);
+
+        await tx.CommitAsync(ct);
+        return document;
     }
 
     private static void Validate(PostingRequest request)

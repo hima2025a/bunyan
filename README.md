@@ -10,11 +10,26 @@
 افتح PowerShell في فولدر المشروع (فيه `Bunyan.slnx`):
 
     dotnet restore Bunyan.slnx
-    powershell -ExecutionPolicy Bypass -File scripts/add-migrations.ps1
-    dotnet build Bunyan.slnx
+    dotnet tool restore
+    dotnet build Bunyan.slnx -c Release
     dotnet test tests/Bunyan.Infrastructure.Tests
 
-ملفات `Migrations` الناتجة **تُحفظ في Git** ولا تُولّد مرة أخرى. أي تغيير لاحق في النموذج له Migration جديدة لكل مزود.
+ملفات `Migrations` محفوظة في Git ولا تُولّد مرة أخرى. أي تغيير لاحق في النموذج له Migration جديدة لكل مزود:
+
+    powershell -ExecutionPolicy Bypass -File scripts/add-migrations.ps1 AddSomethingDescriptive
+
+على Linux/macOS:
+
+    ./scripts/add-migrations.sh AddSomethingDescriptive
+
+## بناء قاعدة جديدة
+الـMigrations تبني الجداول والفهارس والعلاقات **والـTriggers** معًا، فلا خطوة يدوية بعدها:
+
+    $env:BUNYAN_SQLITE = "Data Source=bunyan.db"
+    dotnet ef database update --project src/Bunyan.Migrations.Sqlite
+
+لماذا Triggers داخل الـMigrations: لأن أي قاعدة تُبنى بـ`dotnet ef database update` تبقى محمية حتى لو لم يُشغّل التطبيق.
+`DatabaseGuards.InstallAsync` بقي طريقًا للإصلاح لو حُذف Trigger يدويًا، وهو آمن التكرار.
 
 ## من Visual Studio
 افتح `Bunyan.slnx`، واجعل `Bunyan.Desktop` هو Startup Project، ثم F5. الاختبارات من Test Explorer (على SQLite).
@@ -28,10 +43,20 @@
 
 المستخدم يحتاج صلاحية إنشاء قواعد بيانات. كلمة المرور لا تُحفظ في المستودع.
 
-## تطبيق الـMigrations يدويًا
-`dotnet ef database update` يطبق الجداول فقط. الـTriggers يركبها `DatabaseInitializer.InitializeAsync`، وهو الطريق الوحيد المعتمد لتجهيز قاعدة حقيقية.
+## مقارنة المخطط بين المزودين
+بعد بناء قاعدتين فارغتين بالـMigrations:
+
+    python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan --host localhost
+
+يقارن الجداول والأعمدة والفهارس والمفاتيح الأجنبية والـTriggers، ويخرج بكود 1 عند أي اختلاف.
+
+## البناء على Linux/macOS
+المشروع كله يُبنى على غير Windows أيضًا (`EnableWindowsTargeting` في `Bunyan.Desktop`). هذا يثبت الترجمة فقط؛
+التشغيل الفعلي لبرنامج WPF يحتاج Windows.
 
 ## مشاكل متوقعة
-- `لا توجد Migrations`: لم يتم تشغيل السكربت.
 - `NETSDK1045`: الـSDK أقدم من 10.
 - فشل restore: تأكد من الاتصال ومن مصدر nuget.org.
+- `42804: column "IsSealed" is of type boolean but expression is of type integer`: SQL كتب يدويًا في اختبار يمرر 0/1
+  بدل باراميتر منطقي. PostgreSQL لا يقبل ذلك بينما SQLite يقبله.
+- `لا توجد Migrations`: تأكد أن فولدرات `Migrations` موجودة في `src/Bunyan.Migrations.*`.

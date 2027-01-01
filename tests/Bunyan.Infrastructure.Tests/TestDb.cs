@@ -5,6 +5,7 @@ using Bunyan.Migrations.Postgres;
 using Bunyan.Migrations.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Bunyan.Infrastructure.Tests;
 
@@ -24,7 +25,13 @@ public sealed class TestDb : IAsyncDisposable
 
     public BunyanDbContext NewContext() => new(_options);
 
-    public static async Task<TestDb> CreateAsync()
+    /// <summary>نفس ملف SQLite لكن بدون تفعيل المفاتيح الأجنبية، لإثبات أن الـTriggers وحدها تحمي.</summary>
+    public BunyanDbContext NewSqliteContextWithoutForeignKeys() =>
+        new(new DbContextOptionsBuilder<BunyanDbContext>(_options)
+            .UseSqlite($"Data Source={SqlitePath}")
+            .Options);
+
+    public static async Task<TestDb> CreateAsync(params IInterceptor[] interceptors)
     {
         var t = new TestDb();
         if (UsePostgres)
@@ -36,6 +43,10 @@ public sealed class TestDb : IAsyncDisposable
         {
             t._options = SqliteDatabase.Options($"Data Source={t.SqlitePath};Foreign Keys=True");
         }
+
+        if (interceptors.Length > 0)
+            t._options = new DbContextOptionsBuilder<BunyanDbContext>(t._options)
+                .AddInterceptors(interceptors).Options;
 
         await using var db = t.NewContext();
         await DatabaseInitializer.InitializeAsync(db);

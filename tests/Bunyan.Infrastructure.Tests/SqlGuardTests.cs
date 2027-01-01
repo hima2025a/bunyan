@@ -83,6 +83,59 @@ public sealed class SqlGuardTests
             DateTime.UtcNow, document.Id);
     }
 
+    /// <summary>قيد عكسي لا يطابق الأصل لا يُقفل، فيبقى المستند بلا إلغاء معتمد.</summary>
+    [Fact]
+    public async Task Reversal_that_does_not_mirror_the_original_is_rejected()
+    {
+        await using var t = await TestDb.CreateAsync();
+        var document = await t.PostAsync(t.Request(10_000));
+        await using var db = t.NewContext();
+        var original = await db.JournalEntries.AsNoTracking()
+            .SingleAsync(e => e.DocumentId == document.Id && e.EntryPurpose == "Post");
+
+        var reversalId = Guid.CreateVersion7();
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "JournalEntries" ("Id","CompanyId","Version","DocumentId","EntryPurpose","ReversesEntryId","EntryDate","IsSealed")
+            VALUES ({0},{1},{2},{3},'Reversal',{4},{5},{6})
+            """, reversalId, t.CompanyA, 0L, document.Id, original.Id, new DateOnly(2027, 2, 1), false);
+
+        await db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "JournalLines" ("Id","CompanyId","Version","EntryId","AccountId","ProjectId","Debit","Credit")
+            VALUES ({0},{1},{2},{3},{4},NULL,5,0), ({5},{1},{2},{3},{6},NULL,0,5)
+            """, Guid.CreateVersion7(), t.CompanyA, 0L, reversalId, t.CashA, Guid.CreateVersion7(), t.RevenueA);
+
+        await Assert.ThrowsAnyAsync<DbException>(() => db.Database.ExecuteSqlRawAsync(
+            "UPDATE \"JournalEntries\" SET \"IsSealed\" = {1} WHERE \"Id\" = {0}", reversalId, true));
+    }
+
+    /// <summary>سنة المستند يجب أن تطابق تاريخه، وإلا اختل ترقيم السنة.</summary>
+    [Fact]
+    public async Task Document_year_must_match_its_date()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        await Assert.ThrowsAnyAsync<DbException>(() => db.Database.ExecuteSqlRawAsync("""
+            INSERT INTO "Documents" ("Id","CompanyId","Version","DocType","Year","Number","DocDate","CreatedAtUtc","Status","OperationId","RequestHash","ProjectId")
+            VALUES ({0},{1},{2},'REC',2030,{3},{4},{5},1,{6},'x',NULL)
+            """,
+            Guid.CreateVersion7(), t.CompanyA, 0L, 500L, new DateOnly(2027, 1, 5),
+            DateTime.UtcNow, Guid.CreateVersion7()));
+    }
+
+    /// <summary>قيد مُقفل لا يُفتح، ولا تُضاف إليه سطور.</summary>
+    [Fact]
+    public async Task Sealed_entry_cannot_be_unsealed()
+    {
+        await using var t = await TestDb.CreateAsync();
+        var document = await t.PostAsync(t.Request());
+        await using var db = t.NewContext();
+        var entry = await db.JournalEntries.AsNoTracking().SingleAsync(e => e.DocumentId == document.Id);
+
+        await Assert.ThrowsAnyAsync<DbException>(() => db.Database.ExecuteSqlRawAsync(
+            "UPDATE \"JournalEntries\" SET \"IsSealed\" = {1} WHERE \"Id\" = {0}", entry.Id, false));
+    }
+
     [Fact]
     public async Task Drafts_can_be_deleted()
     {
