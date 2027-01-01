@@ -1255,3 +1255,22 @@ $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 | `npx playwright test` | ✓ 1 passed — رفع «عقد.pdf» على المستخلص، ظهوره في الجدول، ثم حذفه وظهور «لا مرفقات» |
 | `dotnet test` (SQLite) | 239/239 ناجح |
 | `dotnet test` مع `BUNYAN_TEST_PROVIDER=postgres` | قُطعت قبل حد الجولة (آخر نتيجة مؤكدة 234/234 قبل اختبارات المرفقات) |
+
+## إصلاحات دائمة: تجميع اتصالات الاختبار، ومشغّل اختبارات يعمل على لينكس وويندوز
+
+**١) `Pooling=False` في `TestDb` (دائم في الكود)**: اتصال SQLite في الاختبارات صار بلا تجميع، فلا يبقى مقبض مفتوح على ملف القاعدة بعد إغلاق السياق — وهو سبب فشل `CompatibilityTests.Sqlite_online_backup_can_be_opened` على ويندوز برسالة «database is locked» رغم أن مسار المنتج نفسه سليم على ويندوز.
+
+**٢) مشغّل الاختبارات صار محمولًا**: `web/scripts/e2e.mjs` يختار منفذًا حرًا بـNode (`net`)، ويكتبه في ملف داخل `os.tmpdir()`، ثم يشغّل Playwright بـ`spawnSync(..., { shell: true })` ليعمل `npx` على ويندوز ولينكس. **أُزيل `pkill` و`/tmp`** لأنهما غير موجودين على ويندوز — ولا حاجة للقتل أصلًا: منفذ حر جديد لكل تشغيل، و`reuseExistingServer: false` يمنع اختبار خادم قديم.
+
+**٣) الأمر الذي يجب أن يستدعيه CI** (من مجلد `web`):
+```
+npm run test:e2e
+```
+وهو نفس الأمر على جهاز المستخدم على ويندوز. `build.yml` حاليًا يستدعي `npx playwright test` مباشرة، فالتشغيل الأخير لم يمرّ على المشغّل الجديد؛ يجب تحويله إلى `npm run test:e2e`.
+
+**نتائج فعلية**
+
+| الأمر | النتيجة |
+| --- | --- |
+| `npm run test:e2e` | ✓ 1 passed (54 ثانية) — المشغّل الجديد يختار منفذًا حرًا ويشغّل الخادم عليه |
+| `dotnet test` (SQLite) | 244/244 ناجح |

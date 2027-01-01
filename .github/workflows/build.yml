@@ -181,7 +181,8 @@ jobs:
         run: cd web && npx playwright install --with-deps chromium
 
       - name: اختبارات Playwright
-        run: cd web && npx playwright test
+        working-directory: web
+        run: npm run test:e2e
 
       - name: مخرجات الفشل
         if: failure()

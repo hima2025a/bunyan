@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 
 // المنفذ يختاره scripts/e2e.mjs قبل التشغيل (منفذ حر + قتل أي خادم قديم)،
 // ويُقرأ هنا من ملف. الاختيار داخل الإعداد نفسه خطر: Playwright يقرأه أكثر من مرة.
 const port = (() => {
   try {
-    const fromFile = Number(readFileSync('/tmp/bunyan-e2e-port', 'utf8').trim());
+    const fromFile = Number(readFileSync(join(tmpdir(), 'bunyan-e2e-port'), 'utf8').trim());
     return Number.isFinite(fromFile) && fromFile > 0 ? fromFile : 5096;
   } catch {
     return 5096;
@@ -13,7 +15,7 @@ const port = (() => {
 })();
 const baseURL = `http://127.0.0.1:${port}`;
 // ملف قاعدة جديد لكل تشغيل: لا نعيد استخدام ملفًا قديمًا قد يكون مقفولًا من تشغيل سابق.
-const database = `/tmp/bunyan-e2e-${Date.now()}.db`;
+const database = join(tmpdir(), `bunyan-e2e-${Date.now()}.db`);
 process.env.BUNYAN_E2E_DB = database;
 
 export default defineConfig({

@@ -1,11 +1,13 @@
-// مشغّل اختبارات الواجهة: يختار منفذًا حرًا، يقتل أي خادم API قديم، ثم يشغّل Playwright.
-// الاختيار هنا (لا داخل ملف الإعداد) لأن Playwright يقرأ الإعداد أكثر من مرة، فاختيار المنفذ داخله
-// يعطي منفذين مختلفين للخادم والمتصفح.
-import { execFileSync, spawnSync } from 'node:child_process';
+// مشغّل اختبارات الواجهة — يعمل على لينكس وويندوز:
+// يختار منفذًا حرًا (Node net)، يكتبه في ملف مؤقت (os.tmpdir)، ثم يشغّل Playwright.
+// لا يستخدم pkill ولا /tmp، فلا يعتمد على أدوات نظام بعينها.
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-const portFile = '/tmp/bunyan-e2e-port';
+const portFile = join(tmpdir(), 'bunyan-e2e-port');
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -19,16 +21,12 @@ function freePort() {
   });
 }
 
-for (const pattern of ['Bunyan.Api', 'dotnet run --project ../src/Bunyan.Api']) {
-  try {
-    execFileSync('pkill', ['-9', '-f', pattern]);
-  } catch {
-    // لا شيء لقتله.
-  }
-}
-
 const port = await freePort();
 writeFileSync(portFile, String(port));
 
-const result = spawnSync('npx', ['playwright', 'test', ...process.argv.slice(2)], { stdio: 'inherit' });
+// shell:true يجعل npx يعمل على ويندوز (npx.cmd) وعلى لينكس بنفس الأمر.
+const result = spawnSync('npx', ['playwright', 'test', ...process.argv.slice(2)], {
+  stdio: 'inherit',
+  shell: true,
+});
 process.exit(result.status ?? 1);

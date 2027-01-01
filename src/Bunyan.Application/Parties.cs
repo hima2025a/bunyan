@@ -28,3 +28,18 @@ public interface IPartyService
     /// <summary>كشف حساب الطرف من المستندات المرحّلة، بالربط أولًا ثم بالاسم النصي.</summary>
     Task<PartyStatementView> StatementAsync(Guid partyId, CancellationToken ct = default);
 }
+
+/// <summary>نتيجة استيراد ملف: إما نجح كله، أو فشل بلا كتابة مع أسطر الأخطاء.</summary>
+public sealed record ImportResult(int RowsRead, int Created, IReadOnlyList<string> Errors);
+
+public interface IPartyImportExport
+{
+    /// <summary>يُصدّر دليل الأطراف كـCSV يفتحه Excel (UTF-8 مع BOM).</summary>
+    Task<byte[]> ExportAsync(PartyKind? kind = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// يستورد أطرافًا من CSV: يفحص **كل الصفوف أولًا**؛ أي صف غير صالح يرفض الملف كله بلا أي كتابة.
+    /// الأعمدة: kind,code,name,phone,taxNumber,address — والعنوان صف أول يُتجاهل.
+    /// </summary>
+    Task<ImportResult> ImportAsync(Stream csv, CancellationToken ct = default);
+}

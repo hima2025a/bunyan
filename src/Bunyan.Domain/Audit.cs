@@ -57,6 +57,7 @@ public enum AuditAction
     AttachmentDeleted = 51,
     PaymentAllocationUpdated = 52,
     PaymentAllocationReleased = 53,
+    PartyImported = 54,
 }
 
 /// <summary>

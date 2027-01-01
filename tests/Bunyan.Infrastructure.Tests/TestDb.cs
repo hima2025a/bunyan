@@ -41,7 +41,7 @@ public sealed class TestDb : IAsyncDisposable
     /// <summary>نفس ملف SQLite لكن بدون تفعيل المفاتيح الأجنبية، لإثبات أن الـTriggers وحدها تحمي.</summary>
     public BunyanDbContext NewSqliteContextWithoutForeignKeys() =>
         new(new DbContextOptionsBuilder<BunyanDbContext>(_options)
-            .UseSqlite($"Data Source={SqlitePath}")
+            .UseSqlite($"Data Source={SqlitePath};Pooling=False")
             .Options);
 
     /// <summary>قاعدة جديدة بلا بيانات أساسية: للتجهيز الأول واختبارات الشركة الواحدة.</summary>
@@ -60,7 +60,9 @@ public sealed class TestDb : IAsyncDisposable
         }
         else
         {
-            t._options = SqliteDatabase.Options($"Data Source={t.SqlitePath};Foreign Keys=True");
+            // Pooling=False: لا يبقى مقبض مفتوح على ملف القاعدة بعد إغلاق السياق،
+            // فلا تفشل النسخ الاحتياطي/الحذف على ويندوز برسالة «database is locked».
+            t._options = SqliteDatabase.Options($"Data Source={t.SqlitePath};Foreign Keys=True;Pooling=False");
         }
 
         if (interceptors.Length > 0)

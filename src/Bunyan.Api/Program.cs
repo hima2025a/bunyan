@@ -45,6 +45,7 @@ builder.Services.AddScoped<IAccountService, AccountService>();
 builder.Services.AddScoped<IPartyOpeningService, PartyOpeningService>();
 builder.Services.AddScoped<IBusinessCancellationService, BusinessCancellationService>();
 builder.Services.AddScoped<IAttachmentService, AttachmentService>();
+builder.Services.AddScoped<IPartyImportExport, PartyImportExport>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -182,6 +183,39 @@ app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => sessio
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : "يجب تسجيل الدخول أولًا.",
     }, statusCode: 401));
+
+// ---------- تصدير واستيراد (CSV يفتحه Excel) ----------
+app.MapGet("/export/parties.csv", async (int? kind, IPartyImportExport io, CancellationToken ct) =>
+{
+    var bytes = await io.ExportAsync(kind is { } k ? (PartyKind)k : null, ct);
+    return Results.File(bytes, "text/csv; charset=utf-8", $"bunyan-parties-{DateTime.Now:yyyyMMdd-HHmm}.csv");
+});
+
+app.MapPost("/api/parties/import", async (HttpRequest request, IPartyImportExport io, CancellationToken ct) =>
+{
+    try
+    {
+        if (!request.HasFormContentType)
+            return Results.Json(new { error = "InvalidRequest", message = "الطلب ليس نموذج ملف." }, statusCode: 400);
+
+        var form = await request.ReadFormAsync(ct);
+        var file = form.Files.GetFile("file");
+        if (file is null)
+            return Results.Json(new { error = "InvalidRequest", message = "لم يُرفق ملف." }, statusCode: 400);
+
+        await using var stream = file.OpenReadStream();
+        var result = await io.ImportAsync(stream, ct);
+
+        return result.Errors.Count > 0
+            ? Results.Json(new { error = "InvalidRequest", message = "الملف مرفوض بالكامل: توجد صفوف غير صالحة.", result },
+                statusCode: 400)
+            : Results.Ok(result);
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+});
 
 // ---------- دليل الحسابات ----------
 app.MapGet("/api/accounts", (IAccountService accounts, CancellationToken ct) =>
