@@ -1,3 +1,4 @@
+using System.Text;
 using Bunyan.Api;
 using Bunyan.Application;
 using Bunyan.Domain;
@@ -37,6 +38,7 @@ builder.Services.AddScoped<IPayrollService, PayrollService>();
 builder.Services.AddScoped<IChequeService, ChequeService>();
 builder.Services.AddScoped<IFinancialReportService, FinancialReportService>();
 builder.Services.AddScoped<IClosingService, ClosingService>();
+builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -380,11 +382,170 @@ app.MapPost("/api/closing/years/{year:int}/close", (int year, IClosingService cl
 app.MapGet("/api/closing/opening-balances", (int year, IClosingService closing, CancellationToken ct) =>
     Guard(async () => Results.Ok(await closing.OpeningBalancesAsync(year, ct))));
 
+// ---------- صفحات الطباعة (HTML عربي RTL، تُطبع أو تُحفظ PDF من المتصفح) ----------
+app.MapGet("/print/certificate/{id:guid}", async (Guid id, ICertificateService certificates,
+    ICompanyProfileService company, CancellationToken ct) =>
+{
+    var certificate = await certificates.GetAsync(id, ct);
+    var profile = await company.GetAsync(ct);
+    var lines = new StringBuilder();
+    foreach (var line in certificate.Lines)
+    {
+        lines.Append($"""
+          <tr>
+            <td>{line.SortOrder}</td>
+            <td>{PrintPages.Text(line.Description)}</td>
+            <td>{PrintPages.Text(line.Unit)}</td>
+            <td>{line.Quantity.ToString("N2")}</td>
+            <td>{PrintPages.Money0(line.UnitPrice)}</td>
+            <td>{PrintPages.Money0(line.Amount)}</td>
+          </tr>
+          """);
+    }
+
+    var kind = certificate.Kind switch
+    {
+        CertificateKind.Client => "مستخلص عميل",
+        CertificateKind.Subcontractor => "مستخلص مقاول فرعي",
+        _ => "مستخلص عمالة",
+    };
+
+    var body = $"""
+      <table>
+        <tr><th>المشروع</th><td>{PrintPages.Text(certificate.ProjectCode)} — {PrintPages.Text(certificate.ProjectName)}</td>
+            <th>رقم المستخلص</th><td>{certificate.Year}/{certificate.Number}</td></tr>
+        <tr><th>الفترة</th><td>{certificate.PeriodFrom:yyyy-MM-dd} ← {certificate.PeriodTo:yyyy-MM-dd}</td>
+            <th>الحالة</th><td>{CertificateStatusName(certificate.Status)}</td></tr>
+        <tr><th>الجهة</th><td colspan="3">{PrintPages.Text(certificate.Kind == CertificateKind.Client ? certificate.ProjectName : certificate.PayeeName)}</td></tr>
+      </table>
+      <table>
+        <tr><th>#</th><th>البند</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th></tr>
+        {lines}
+      </table>
+      <table class="totals">
+        <tr><td>قيمة الأعمال</td><td>{PrintPages.Money0(certificate.GrossValue)}</td></tr>
+        <tr><td>المحتجز ({certificate.RetentionBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(certificate.RetentionValue)}</td></tr>
+        <tr><td>استرداد دفعة مقدمة ({certificate.AdvanceBasisPoints / 100m:0.##}٪)</td><td>{PrintPages.Money0(certificate.AdvanceValue)}</td></tr>
+        <tr><td>الصافي المستحق</td><td>{PrintPages.Money0(certificate.NetValue)}</td></tr>
+      </table>
+      """;
+
+    return Results.Content(PrintPages.Page(profile.Name, kind,
+        $"رقم {certificate.Year}/{certificate.Number} — {profile.CurrencyCode}", body), "text/html; charset=utf-8");
+});
+
+app.MapGet("/print/purchase/{id:guid}", async (Guid id, IPurchaseService purchases,
+    ICompanyProfileService company, CancellationToken ct) =>
+{
+    var invoice = await purchases.GetAsync(id, ct);
+    var profile = await company.GetAsync(ct);
+
+    var lines = new StringBuilder();
+    foreach (var line in invoice.Lines)
+    {
+        lines.Append($"""
+          <tr>
+            <td>{PrintPages.Text(line.Description)}</td>
+            <td>{PrintPages.Text(line.Unit)}</td>
+            <td>{line.Quantity.ToString("N2")}</td>
+            <td>{PrintPages.Money0(line.UnitPrice)}</td>
+            <td>{PrintPages.Money0(line.Amount)}</td>
+          </tr>
+          """);
+    }
+
+    var body = $"""
+      <table>
+        <tr><th>المورد</th><td>{PrintPages.Text(invoice.SupplierName)}</td>
+            <th>التاريخ</th><td>{invoice.InvoiceDate:yyyy-MM-dd}</td></tr>
+        <tr><th>المشروع</th><td>{PrintPages.Text(invoice.ProjectCode)} — {PrintPages.Text(invoice.ProjectName)}</td>
+            <th>مرجع المورد</th><td>{PrintPages.Text(invoice.SupplierReference ?? "—")}</td></tr>
+      </table>
+      <table>
+        <tr><th>البند</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>القيمة</th></tr>
+        {lines}
+      </table>
+      <table class="totals">
+        <tr><td>الإجمالي</td><td>{PrintPages.Money0(invoice.Total)}</td></tr>
+      </table>
+      """;
+
+    return Results.Content(PrintPages.Page(profile.Name, "فاتورة مشتريات",
+        $"{profile.CurrencyCode} — {invoice.Status}", body), "text/html; charset=utf-8");
+});
+
+app.MapGet("/print/payment/{id:guid}", async (Guid id, IPaymentService payments,
+    ICompanyProfileService company, CancellationToken ct) =>
+{
+    var all = await payments.ListAsync(null, ct);
+    var payment = all.SingleOrDefault(p => p.Id == id)
+        ?? throw new BunyanException(BunyanError.NotFound, "السداد غير موجود.");
+    var profile = await company.GetAsync(ct);
+
+    var body = $"""
+      <table>
+        <tr><th>الجهة</th><td>{PrintPages.Text(payment.PartyName)}</td>
+            <th>التاريخ</th><td>{payment.PaymentDate:yyyy-MM-dd}</td></tr>
+        <tr><th>الطريقة</th><td>{(payment.Method == PaymentMethod.Cash ? "نقدية" : "بنك")}</td>
+            <th>المرجع</th><td>{PrintPages.Text(payment.Reference ?? "—")}</td></tr>
+        <tr><th>المشروع</th><td colspan="3">{PrintPages.Text(payment.ProjectCode ?? "بدون مشروع")}</td></tr>
+      </table>
+      <table class="totals">
+        <tr><td>المبلغ المدفوع</td><td>{PrintPages.Money0(payment.Amount)}</td></tr>
+      </table>
+      """;
+
+    return Results.Content(PrintPages.Page(profile.Name, "سند صرف", profile.CurrencyCode, body),
+        "text/html; charset=utf-8");
+});
+
+app.MapGet("/print/cheque/{id:guid}", async (Guid id, IChequeService cheques,
+    ICompanyProfileService company, CancellationToken ct) =>
+{
+    var all = await cheques.ListAsync(null, null, ct);
+    var cheque = all.SingleOrDefault(c => c.Id == id)
+        ?? throw new BunyanException(BunyanError.NotFound, "الشيك غير موجود.");
+    var profile = await company.GetAsync(ct);
+
+    var body = $"""
+      <table>
+        <tr><th>النوع</th><td>{(cheque.Kind == ChequeKind.Received ? "شيك وارد" : "شيك صادر")}</td>
+            <th>رقم الشيك</th><td>{PrintPages.Text(cheque.ChequeNumber)}</td></tr>
+        <tr><th>الجهة</th><td>{PrintPages.Text(cheque.PartyName)}</td>
+            <th>البنك</th><td>{PrintPages.Text(cheque.BankName)}</td></tr>
+        <tr><th>تاريخ الاستحقاق</th><td>{cheque.DueDate:yyyy-MM-dd}</td>
+            <th>الحالة</th><td>{ChequeStatusName(cheque.Status)}</td></tr>
+      </table>
+      <table class="totals">
+        <tr><td>قيمة الشيك</td><td>{PrintPages.Money0(cheque.Amount)}</td></tr>
+      </table>
+      """;
+
+    return Results.Content(PrintPages.Page(profile.Name, "شيك", profile.CurrencyCode, body),
+        "text/html; charset=utf-8");
+});
+
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 
 app.MapFallbackToFile("index.html");
 
 app.Run();
+
+static string CertificateStatusName(CertificateStatus status) => status switch
+{
+    CertificateStatus.Draft => "مسودة",
+    CertificateStatus.Approved => "معتمد",
+    CertificateStatus.Posted => "مُرحَّل",
+    _ => "ملغى",
+};
+
+static string ChequeStatusName(ChequeStatus status) => status switch
+{
+    ChequeStatus.Pending => "في المحفظة",
+    ChequeStatus.Collected => "محصَّل / مدفوع",
+    ChequeStatus.Bounced => "مرتجع",
+    _ => "ملغى",
+};
 
 static async Task<IResult> Guard(Func<Task<IResult>> action)
 {

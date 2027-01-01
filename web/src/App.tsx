@@ -621,6 +621,7 @@ function CertificatesScreen({ canManage, canPost }: { canManage: boolean; canPos
                 {canPost && certificate.status === 1 && (
                   <button data-testid={`certificate-post-${certificate.year}-${certificate.number}`} onClick={() => act('post', certificate.id)}>ترحيل</button>
                 )}
+                <button data-testid={`certificate-print-${certificate.year}-${certificate.number}`} onClick={() => window.open(`/print/certificate/${certificate.id}`, '_blank')}>طباعة</button>
               </td>
             </tr>
           ))}
@@ -924,6 +925,7 @@ function PurchasesScreen({ canManage, canPost }: { canManage: boolean; canPost: 
               <td>{PURCHASE_STATUS[invoice.status]}</td>
               <td className="actions">
                 {canPost && invoice.status === 0 && <button onClick={() => post(invoice.id)}>ترحيل</button>}
+                <button onClick={() => window.open(`/print/purchase/${invoice.id}`, '_blank')}>طباعة</button>
               </td>
             </tr>
           ))}
@@ -1197,7 +1199,7 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
 
       <h3>المدفوعات</h3>
       <table data-testid="payments-table">
-        <thead><tr><th>التاريخ</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th><th>مرجع</th></tr></thead>
+        <thead><tr><th>التاريخ</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th><th>مرجع</th><th /></tr></thead>
         <tbody>
           {payments.map((payment) => (
             <tr key={payment.id}>
@@ -1206,9 +1208,10 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
               <td>{money(payment.amount)}</td>
               <td>{payment.method === 0 ? 'نقدية' : 'بنك'}</td>
               <td>{payment.reference ?? '—'}</td>
+              <td><button onClick={() => window.open(`/print/payment/${payment.id}`, '_blank')}>طباعة</button></td>
             </tr>
           ))}
-          {payments.length === 0 && <tr><td colSpan={5} className="muted">لا مدفوعات بعد.</td></tr>}
+          {payments.length === 0 && <tr><td colSpan={6} className="muted">لا مدفوعات بعد.</td></tr>}
         </tbody>
       </table>
 
@@ -1717,6 +1720,7 @@ function ChequesScreen({ canPost }: { canPost: boolean }) {
                     <button onClick={() => settle('cancel', cheque.id)}>إلغاء</button>
                   </>
                 )}
+                <button onClick={() => window.open(`/print/cheque/${cheque.id}`, '_blank')}>طباعة</button>
               </td>
             </tr>
           ))}

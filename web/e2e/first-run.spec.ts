@@ -59,6 +59,19 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('certificate-post-2027-1').click();
   await expect(row).toContainText('مُرحَّل');
 
+  // 3.5.1) طباعة المستخلص: صفحة عربية تحمل الشركة والمشروع والصافي
+  const printTab = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByTestId('certificate-print-2027-1').click(),
+  ]).then(([popup]) => popup);
+
+  await printTab.waitForURL(/\/print\/certificate\//);
+  await printTab.waitForLoadState('load');
+  await expect(printTab.locator('body')).toContainText('مستخلص عميل');
+  await expect(printTab.locator('body')).toContainText('شركة المقاولات');
+  await expect(printTab.locator('body')).toContainText('100٬000٫00');
+  await printTab.close();
+
   // 3.6) مستخلص مقاول فرعي على نفس المشروع ونفس الفترة: لا يتعارض مع مستخلص العميل
   await page.getByTestId('certificate-kind').selectOption('1');
   await page.getByTestId('certificate-payee').fill('مقاول النجارة');
