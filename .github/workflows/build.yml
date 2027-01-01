@@ -153,3 +153,42 @@ jobs:
         with:
           name: ui-test-results
           path: results-ui
+
+  # واجهة الويب: بناء API + React ثم اختبار Playwright بلا واجهة رسومية على Linux.
+  web-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: بناء الـAPI
+        run: dotnet build src/Bunyan.Api -c Release
+
+      - name: بناء الواجهة
+        run: |
+          cd web
+          npm ci
+          npm run build
+
+      - name: تثبيت Chromium
+        run: cd web && npx playwright install --with-deps chromium
+
+      - name: اختبارات Playwright
+        run: cd web && npx playwright test
+
+      - name: مخرجات الفشل
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            /tmp/playwright-report
+            web/test-results
+          if-no-files-found: ignore

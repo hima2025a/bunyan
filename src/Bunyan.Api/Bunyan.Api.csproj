@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Bunyan.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Bunyan.Application\Bunyan.Application.csproj" />
+    <ProjectReference Include="..\Bunyan.Infrastructure\Bunyan.Infrastructure.csproj" />
+    <!-- الترحيلات تُحمَّل بالاسم، فلازم تُنسخ بجانب التطبيق. -->
+    <ProjectReference Include="..\Bunyan.Migrations.Sqlite\Bunyan.Migrations.Sqlite.csproj" />
+    <ProjectReference Include="..\Bunyan.Migrations.Postgres\Bunyan.Migrations.Postgres.csproj" />
+  </ItemGroup>
+</Project>

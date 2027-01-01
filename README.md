@@ -83,3 +83,48 @@
 - `42804: column "IsSealed" is of type boolean but expression is of type integer`: SQL كتب يدويًا في اختبار يمرر 0/1
   بدل باراميتر منطقي. PostgreSQL لا يقبل ذلك بينما SQLite يقبله.
 - `لا توجد Migrations`: تأكد أن فولدرات `Migrations` موجودة في `src/Bunyan.Migrations.*`.
+
+## واجهة الويب (React) — المسار الحالي للتسليم
+
+BUNYAN يُفتح من المتصفح: خدمة ASP.NET Core تخدم نفس طبقة العمل، وواجهة React عربية RTL.
+
+### تشغيل محلي بأمر واحد
+
+    dotnet run --project src/Bunyan.Api
+
+ثم افتح المتصفح على `http://localhost:5000` (أو العنوان الذي يطبعه `dotnet run`). أول مرة تظهر شاشة التجهيز: شركة + مدير نظام، وبعدها تسجيل الدخول.
+
+الواجهة مبنية ومحفوظة في `src/Bunyan.Api/wwwroot`، فلا حاجة إلى Node للتشغيل العادي.
+
+### تعديل الواجهة
+
+    cd web
+    npm install
+    npm run build     # يبني إلى src/Bunyan.Api/wwwroot
+
+وللتطوير مع إعادة التحميل الفوري (proxy إلى الـAPI على 5099):
+
+    dotnet run --project src/Bunyan.Api --urls http://127.0.0.1:5099
+    cd web && npm run dev
+
+### اختبارات الواجهة (Playwright)
+
+    cd web
+    npm install
+    npx playwright install chromium
+    npx playwright test
+
+الاختبار يشغّل الـAPI على قاعدة مؤقتة ويقود المتصفح من التجهيز إلى الخروج.
+
+### قاعدة البيانات
+
+- الافتراضي SQLite: `bunyan.db` بجانب التطبيق، يُنشأ ويُهاجَر تلقائيًا عند الإقلاع.
+- PostgreSQL: مرّر `BUNYAN_PROVIDER=Postgres` و`BUNYAN_CONNECTION="Host=...;Database=...;Username=...;Password=..."`.
+
+### ما هو متاح في هذه المرحلة
+
+التجهيز الأول، الدخول والخروج، المستخدمون، الأدوار والصلاحيات، سجل التدقيق، والمشروعات. المستخلصات والمشتريات والمخازن والرواتب لم تُبنَ بعد.
+
+### واجهة WPF
+
+تبقى في المستودع (`src/Bunyan.Desktop`) كما هي، لكنها ليست مسار التسليم بعد الآن، واختبار واجهتها في CI غير حاجب.

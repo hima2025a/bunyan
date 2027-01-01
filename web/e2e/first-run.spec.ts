@@ -1,0 +1,76 @@
+import { expect, test } from '@playwright/test';
+
+const admin = { user: 'admin', password: 'Web-Admin-2027!', name: 'مدير النظام' };
+const viewer = { user: 'viewer1', password: 'Web-Viewer-2027!', name: 'مستخدم مطّلع' };
+
+test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ثم مستخدم محدود', async ({ page }) => {
+  page.on('pageerror', (error) => console.log('[pageerror]', error.message));
+  // 1) التجهيز الأول
+  await page.goto('/');
+  await expect(page.getByTestId('setup-form')).toBeVisible();
+  await page.getByTestId('setup-company').fill('شركة المقاولات');
+  await page.getByTestId('setup-country').fill('EG');
+  await page.getByTestId('setup-currency').fill('EGP');
+  await page.getByTestId('setup-username').fill(admin.user);
+  await page.getByTestId('setup-display').fill(admin.name);
+  await page.getByTestId('setup-password').fill(admin.password);
+  await page.getByTestId('setup-confirm').fill(admin.password);
+  await page.getByTestId('setup-submit').click();
+
+  // 2) الدخول
+  await expect(page.getByTestId('login-form')).toBeVisible();
+  await page.getByTestId('login-username').fill(admin.user);
+  await page.getByTestId('login-password').fill(admin.password);
+  await page.getByTestId('login-submit').click();
+
+  await expect(page.getByTestId('who')).toHaveText(admin.name);
+  await expect(page.getByTestId('nav-projects')).toBeVisible();
+  await expect(page.getByTestId('nav-users')).toBeVisible();
+  await expect(page.getByTestId('nav-roles')).toBeVisible();
+  await expect(page.getByTestId('nav-audit')).toBeVisible();
+
+  // 3) المشروعات: إنشاء مشروع
+  await page.getByTestId('project-code').fill('PRJ-001');
+  await page.getByTestId('project-name').fill('برج المعادي');
+  await page.getByTestId('project-value').fill('1200000000');
+  await page.getByTestId('project-create').click();
+  await expect(page.getByTestId('project-PRJ-001')).toBeVisible();
+  await expect(page.getByTestId('project-PRJ-001')).toContainText('مخطط');
+
+  // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
+  await page.getByTestId('nav-users').click();
+  await page.getByTestId('user-username').fill(viewer.user);
+  await page.getByTestId('user-display').fill(viewer.name);
+  await page.getByTestId('user-password').fill(viewer.password);
+  await page.getByTestId('user-role').selectOption({ label: 'مطّلع' });
+  await page.getByTestId('user-create').click();
+  await expect(page.getByTestId(`user-${viewer.user}`)).toBeVisible();
+
+  // 5) الأدوار
+  await page.getByTestId('nav-roles').click();
+  await expect(page.getByTestId('role-مدير النظام')).toBeVisible();
+  await expect(page.getByTestId('role-مطّلع')).toBeVisible();
+
+  // 6) سجل التدقيق يحمل ما حدث
+  await page.getByTestId('nav-audit').click();
+  await expect(page.getByTestId('audit-table')).toContainText('Project');
+
+  // 7) الخروج يعيد شاشة الدخول
+  await page.getByTestId('sign-out').click();
+  await expect(page.getByTestId('login-form')).toBeVisible();
+
+  // 8) الدخول بحساب محدود: لا شاشات إدارة
+  await page.getByTestId('login-username').fill(viewer.user);
+  await page.getByTestId('login-password').fill(viewer.password);
+  await page.getByTestId('login-submit').click();
+
+  await expect(page.getByTestId('who')).toHaveText(viewer.name);
+  await expect(page.getByTestId('nav-projects')).toBeVisible();
+  await expect(page.getByTestId('nav-users')).toHaveCount(0);
+  await expect(page.getByTestId('nav-roles')).toHaveCount(0);
+  await expect(page.getByTestId('nav-audit')).toHaveCount(0);
+
+  // 9) والصلاحية مفروضة في الخادم لا في الواجهة فقط
+  const forbidden = await page.request.get('/api/users');
+  expect(forbidden.status()).toBe(403);
+});

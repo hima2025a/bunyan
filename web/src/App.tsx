@@ -1,0 +1,500 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  api, ApiError, P, statusName,
+  type AuditEntry, type Me, type Permission, type Project, type RoleSummary, type UserSummary,
+} from './api';
+
+type Screen = 'projects' | 'users' | 'roles' | 'audit';
+
+export default function App() {
+  const [booting, setBooting] = useState(true);
+  const [setupComplete, setSetupComplete] = useState(true);
+  const [me, setMe] = useState<Me | null>(null);
+  const [error, setError] = useState('');
+
+  const refreshMe = useCallback(async () => {
+    try {
+      setMe(await api.me());
+      return true;
+    } catch {
+      setMe(null);
+      return false;
+    }
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const state = await api.setupState();
+        setSetupComplete(state.isComplete);
+        if (state.isComplete) await refreshMe();
+      } catch (failure) {
+        setError(describe(failure));
+      } finally {
+        setBooting(false);
+      }
+    })();
+  }, [refreshMe]);
+
+  if (booting) return <div className="center">جارٍ التحميل…</div>;
+
+  if (!setupComplete) {
+    return <SetupScreen onDone={async () => { setSetupComplete(true); await refreshMe(); }} />;
+  }
+
+  if (!me) {
+    return <LoginScreen onSignedIn={async () => { await refreshMe(); }} />;
+  }
+
+  return (
+    <Shell
+      me={me}
+      onSignedOut={() => setMe(null)}
+      banner={error}
+    />
+  );
+}
+
+function describe(failure: unknown): string {
+  if (failure instanceof ApiError) return failure.message;
+  return failure instanceof Error ? failure.message : 'خطأ غير متوقع.';
+}
+
+function SetupScreen({ onDone }: { onDone: () => Promise<void> }) {
+  const [form, setForm] = useState({
+    companyName: '', countryCode: 'EG', currencyCode: 'EGP',
+    administratorUserName: 'admin', administratorDisplayName: '', password: '', confirmPassword: '',
+  });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const set = (key: keyof typeof form) => (event: React.ChangeEvent<HTMLInputElement>) =>
+    setForm({ ...form, [key]: event.target.value });
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.setup(form);
+      await onDone();
+    } catch (failure) {
+      setError(describe(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center">
+      <form className="card" onSubmit={submit} data-testid="setup-form">
+        <h1>التجهيز الأول</h1>
+        <p className="muted">شركة واحدة لكل تنصيب، ومدير نظام واحد يبدأ منها.</p>
+
+        <label>اسم الشركة<input data-testid="setup-company" value={form.companyName} onChange={set('companyName')} required /></label>
+        <div className="row">
+          <label>الدولة<input data-testid="setup-country" value={form.countryCode} onChange={set('countryCode')} required /></label>
+          <label>العملة<input data-testid="setup-currency" value={form.currencyCode} onChange={set('currencyCode')} required /></label>
+        </div>
+
+        <label>اسم المستخدم للمدير<input data-testid="setup-username" value={form.administratorUserName} onChange={set('administratorUserName')} required /></label>
+        <label>الاسم المعروض<input data-testid="setup-display" value={form.administratorDisplayName} onChange={set('administratorDisplayName')} required /></label>
+        <label>كلمة المرور<input data-testid="setup-password" type="password" value={form.password} onChange={set('password')} required /></label>
+        <label>تأكيد كلمة المرور<input data-testid="setup-confirm" type="password" value={form.confirmPassword} onChange={set('confirmPassword')} required /></label>
+
+        {error && <p className="error" data-testid="setup-error">{error}</p>}
+        <button type="submit" data-testid="setup-submit" disabled={busy}>{busy ? 'جارٍ التجهيز…' : 'إنشاء الشركة ومدير النظام'}</button>
+      </form>
+    </div>
+  );
+}
+
+function LoginScreen({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
+  const [userName, setUserName] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api.login(userName, password);
+      await onSignedIn();
+    } catch (failure) {
+      setError(describe(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center">
+      <form className="card" onSubmit={submit} data-testid="login-form">
+        <h1>BUNYAN | بُنيان</h1>
+        <p className="muted">نظام إداري لشركات المقاولات</p>
+
+        <label>اسم المستخدم<input data-testid="login-username" value={userName} onChange={(e) => setUserName(e.target.value)} required /></label>
+        <label>كلمة المرور<input data-testid="login-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
+
+        {error && <p className="error" data-testid="login-error">{error}</p>}
+        <button type="submit" data-testid="login-submit" disabled={busy}>{busy ? 'جارٍ الدخول…' : 'تسجيل الدخول'}</button>
+      </form>
+    </div>
+  );
+}
+
+function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; banner: string }) {
+  const [screen, setScreen] = useState<Screen>('projects');
+  const can = (permission: Permission) => (me.permissions & permission) === permission;
+
+  const tabs: { id: Screen; label: string; permission: Permission }[] = [
+    { id: 'projects', label: 'المشروعات', permission: P.ViewAccounting },
+    { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
+    { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
+    { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
+  ];
+
+  async function signOut() {
+    await api.logout();
+    onSignedOut();
+  }
+
+  return (
+    <div className="app">
+      <header>
+        <strong>BUNYAN | بُنيان</strong>
+        <nav>
+          {tabs.filter((tab) => can(tab.permission)).map((tab) => (
+            <button
+              key={tab.id}
+              data-testid={`nav-${tab.id}`}
+              className={screen === tab.id ? 'active' : ''}
+              onClick={() => setScreen(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+        <span className="who" data-testid="who">{me.displayName}</span>
+        <button data-testid="sign-out" onClick={signOut}>تسجيل الخروج</button>
+      </header>
+
+      {banner && <p className="error">{banner}</p>}
+
+      <main>
+        {screen === 'projects' && <ProjectsScreen canManage={can(P.ManageMasterData)} />}
+        {screen === 'users' && <UsersScreen />}
+        {screen === 'roles' && <RolesScreen />}
+        {screen === 'audit' && <AuditScreen />}
+      </main>
+    </div>
+  );
+}
+
+function ProjectsScreen({ canManage }: { canManage: boolean }) {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '' });
+
+  const load = useCallback(async () => {
+    try {
+      setProjects(await api.projects());
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createProject({
+        code: form.code, name: form.name, clientName: form.clientName,
+        contractNumber: form.contractNumber, contractDate: null,
+        contractValue: Number(form.contractValue), startDate: form.startDate || null,
+        plannedEndDate: null, notes: null,
+      });
+      setForm({ code: '', name: '', clientName: '', contractNumber: '', contractValue: '', startDate: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function move(id: string, status: number) {
+    try {
+      await api.setProjectStatus(id, status);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المشروعات</h2>
+      {error && <p className="error" data-testid="projects-error">{error}</p>}
+
+      <table data-testid="projects-table">
+        <thead>
+          <tr><th>الكود</th><th>المشروع</th><th>العميل</th><th>رقم العقد</th><th>قيمة العقد</th><th>الحالة</th><th>المستندات</th><th /></tr>
+        </thead>
+        <tbody>
+          {projects.map((project) => (
+            <tr key={project.id} data-testid={`project-${project.code}`}>
+              <td>{project.code}</td>
+              <td>{project.name}</td>
+              <td>{project.clientName}</td>
+              <td>{project.contractNumber}</td>
+              <td>{project.contractValue.toLocaleString('ar-EG')}</td>
+              <td>{statusName(project.status)}</td>
+              <td>{project.documentCount}</td>
+              <td className="actions">
+                {canManage && project.status !== 3 && (
+                  <>
+                    <button onClick={() => move(project.id, 1)}>بدء</button>
+                    <button onClick={() => move(project.id, 2)}>إيقاف</button>
+                    <button onClick={() => move(project.id, 3)}>إغلاق</button>
+                  </>
+                )}
+              </td>
+            </tr>
+          ))}
+          {projects.length === 0 && <tr><td colSpan={8} className="muted">لا مشروعات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canManage && (
+        <form className="card inline" onSubmit={create} data-testid="project-form">
+          <h3>مشروع جديد</h3>
+          <div className="row">
+            <label>الكود<input data-testid="project-code" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required /></label>
+            <label>الاسم<input data-testid="project-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></label>
+          </div>
+          <div className="row">
+            <label>العميل<input value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} /></label>
+            <label>رقم العقد<input value={form.contractNumber} onChange={(e) => setForm({ ...form, contractNumber: e.target.value })} /></label>
+          </div>
+          <div className="row">
+            <label>قيمة العقد<input data-testid="project-value" value={form.contractValue} onChange={(e) => setForm({ ...form, contractValue: e.target.value })} required /></label>
+            <label>تاريخ البداية<input value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} placeholder="2027-02-01" /></label>
+          </div>
+          <button type="submit" data-testid="project-create">إنشاء</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function UsersScreen() {
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [roles, setRoles] = useState<RoleSummary[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({ userName: '', displayName: '', password: '', roleId: '' });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextUsers, nextRoles] = await Promise.all([api.users(), api.roles()]);
+      setUsers(nextUsers);
+      setRoles(nextRoles);
+      setForm((current) => ({ ...current, roleId: current.roleId || (nextRoles[0]?.id ?? '') }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createUser(form);
+      setForm({ userName: '', displayName: '', password: '', roleId: roles[0]?.id ?? '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function toggle(user: UserSummary) {
+    try {
+      await api.setActive(user.id, !user.isActive);
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المستخدمون</h2>
+      {error && <p className="error" data-testid="users-error">{error}</p>}
+
+      <table data-testid="users-table">
+        <thead>
+          <tr><th>اسم المستخدم</th><th>الاسم</th><th>الدور</th><th>نشط</th><th>مقفل</th><th /></tr>
+        </thead>
+        <tbody>
+          {users.map((user) => (
+            <tr key={user.id} data-testid={`user-${user.userName}`}>
+              <td>{user.userName}</td>
+              <td>{user.displayName}</td>
+              <td>{user.roleName}</td>
+              <td>{user.isActive ? 'نعم' : 'لا'}</td>
+              <td>{user.isLocked ? 'نعم' : 'لا'}</td>
+              <td><button onClick={() => toggle(user)}>{user.isActive ? 'تعطيل' : 'تنشيط'}</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <form className="card inline" onSubmit={create} data-testid="user-form">
+        <h3>مستخدم جديد</h3>
+        <div className="row">
+          <label>اسم المستخدم<input data-testid="user-username" value={form.userName} onChange={(e) => setForm({ ...form, userName: e.target.value })} required /></label>
+          <label>الاسم المعروض<input data-testid="user-display" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} required /></label>
+        </div>
+        <div className="row">
+          <label>كلمة المرور<input data-testid="user-password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} required /></label>
+          <label>الدور
+            <select data-testid="user-role" value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
+              {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <button type="submit" data-testid="user-create">إنشاء</button>
+      </form>
+    </section>
+  );
+}
+
+const PERMISSION_FLAGS: { bit: Permission; label: string }[] = [
+  { bit: P.ViewAccounting, label: 'عرض الحسابات' },
+  { bit: P.PostDocuments, label: 'ترحيل المستندات' },
+  { bit: P.CancelDocuments, label: 'إلغاء المستندات' },
+  { bit: P.ManageMasterData, label: 'إدارة البيانات الأساسية' },
+  { bit: P.ManageUsers, label: 'إدارة المستخدمين' },
+  { bit: P.ViewAuditLog, label: 'عرض سجل التدقيق' },
+];
+
+function RolesScreen() {
+  const [roles, setRoles] = useState<RoleSummary[]>([]);
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [permissions, setPermissions] = useState<Permission>(P.ViewAccounting);
+
+  const load = useCallback(async () => {
+    try {
+      setRoles(await api.roles());
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  function toggleBit(bit: Permission) {
+    setPermissions((current) => (current & bit) === bit ? current & ~bit : current | bit);
+  }
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createRole({ name, permissions });
+      setName('');
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>الأدوار والصلاحيات</h2>
+      {error && <p className="error" data-testid="roles-error">{error}</p>}
+
+      <table data-testid="roles-table">
+        <thead><tr><th>الدور</th><th>نظامي</th><th>الصلاحيات</th><th /></tr></thead>
+        <tbody>
+          {roles.map((role) => (
+            <tr key={role.id} data-testid={`role-${role.name}`}>
+              <td>{role.name}</td>
+              <td>{role.isSystem ? 'نعم' : 'لا'}</td>
+              <td>{PERMISSION_FLAGS.filter((flag) => (role.permissions & flag.bit) === flag.bit).map((flag) => flag.label).join('، ')}</td>
+              <td>{!role.isSystem && <button onClick={async () => { await api.deleteRole(role.id); await load(); }}>حذف</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <form className="card inline" onSubmit={create} data-testid="role-form">
+        <h3>دور جديد</h3>
+        <label>اسم الدور<input data-testid="role-name" value={name} onChange={(e) => setName(e.target.value)} required /></label>
+        <div className="checks">
+          {PERMISSION_FLAGS.map((flag) => (
+            <label key={flag.bit} className="check">
+              <input
+                type="checkbox"
+                checked={(permissions & flag.bit) === flag.bit}
+                onChange={() => toggleBit(flag.bit)}
+              />
+              {flag.label}
+            </label>
+          ))}
+        </div>
+        <button type="submit" data-testid="role-create">إنشاء</button>
+      </form>
+    </section>
+  );
+}
+
+function AuditScreen() {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [error, setError] = useState('');
+  const [userName, setUserName] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setEntries(await api.audit(userName || undefined));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, [userName]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <section>
+      <h2>سجل التدقيق</h2>
+      {error && <p className="error" data-testid="audit-error">{error}</p>}
+
+      <div className="row">
+        <label>تصفية باسم المستخدم<input value={userName} onChange={(e) => setUserName(e.target.value)} /></label>
+        <button onClick={() => void load()}>تحديث</button>
+      </div>
+
+      <table data-testid="audit-table">
+        <thead><tr><th>الوقت</th><th>المستخدم</th><th>العملية</th><th>الكيان</th><th>التفاصيل</th></tr></thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr key={entry.id}>
+              <td>{new Date(entry.occurredAtUtc).toLocaleString('ar-EG')}</td>
+              <td>{entry.userName}</td>
+              <td>{entry.action}</td>
+              <td>{entry.entityType}</td>
+              <td>{entry.details}</td>
+            </tr>
+          ))}
+          {entries.length === 0 && <tr><td colSpan={5} className="muted">لا قيود بعد.</td></tr>}
+        </tbody>
+      </table>
+    </section>
+  );
+}

@@ -1,0 +1,98 @@
+export type Permission = number;
+
+export const P = {
+  ViewAccounting: 1,
+  PostDocuments: 2,
+  CancelDocuments: 4,
+  ManageMasterData: 8,
+  ManageUsers: 16,
+  ViewAuditLog: 32,
+} as const;
+
+export type Me = { displayName: string; permissions: Permission; userId: string; companyId: string };
+export type SetupState = { isComplete: boolean; companyName: string | null };
+export type RoleSummary = { id: string; name: string; permissions: Permission; isSystem: boolean };
+export type UserSummary = {
+  id: string; userName: string; displayName: string; roleName: string;
+  permissions: Permission; isActive: boolean; isLocked: boolean; lastSignInUtc: string | null;
+};
+export type AuditEntry = {
+  id: string; occurredAtUtc: string; userName: string; action: number;
+  entityType: string; entityId: string | null; details: string;
+};
+export type Project = {
+  id: string; code: string; name: string; clientName: string; contractNumber: string;
+  contractValue: number; status: number; startDate: string | null; plannedEndDate: string | null;
+  documentCount: number;
+};
+
+const STATUS_NAMES = ['مخطط', 'جاري', 'متوقف', 'مغلق'];
+
+export function statusName(status: number): string {
+  return STATUS_NAMES[status] ?? String(status);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    ...init,
+  });
+
+  if (response.status === 401) {
+    throw new ApiError('NotAuthenticated', 'يجب تسجيل الدخول أولًا.', 401);
+  }
+
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : null;
+
+  if (!response.ok) {
+    throw new ApiError(body?.error ?? 'Error', body?.message ?? 'تعذّر تنفيذ الطلب.', response.status);
+  }
+
+  return body as T;
+}
+
+export class ApiError extends Error {
+  constructor(public code: string, message: string, public status: number) {
+    super(message);
+  }
+}
+
+export const api = {
+  setupState: () => request<SetupState>('/api/setup/state'),
+  setup: (body: unknown) => request<{ companyId: string }>('/api/setup', { method: 'POST', body: JSON.stringify(body) }),
+  me: () => request<Me>('/api/auth/me'),
+  login: (userName: string, password: string) =>
+    request<{ displayName: string; permissions: Permission }>('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ userName, password }),
+    }),
+  logout: () => request<{ signedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  users: () => request<UserSummary[]>('/api/users'),
+  roles: () => request<RoleSummary[]>('/api/roles'),
+  createUser: (body: { userName: string; displayName: string; password: string; roleId: string }) =>
+    request<UserSummary>('/api/users', { method: 'POST', body: JSON.stringify(body) }),
+  setActive: (id: string, isActive: boolean) =>
+    request<{ updated: boolean }>(`/api/users/${id}/active?isActive=${isActive}`, { method: 'POST' }),
+  setRole: (id: string, roleId: string) =>
+    request<{ updated: boolean }>(`/api/users/${id}/role?roleId=${roleId}`, { method: 'POST' }),
+  resetPassword: (id: string, newPassword: string) =>
+    request<{ updated: boolean }>(`/api/users/${id}/password`, {
+      method: 'POST', body: JSON.stringify({ userId: id, newPassword }),
+    }),
+
+  createRole: (body: { name: string; permissions: Permission }) =>
+    request<RoleSummary>('/api/roles', { method: 'POST', body: JSON.stringify(body) }),
+  updateRole: (id: string, permissions: Permission) =>
+    request<{ updated: boolean }>(`/api/roles/${id}?permissions=${permissions}`, { method: 'PUT' }),
+  deleteRole: (id: string) => request<{ deleted: boolean }>(`/api/roles/${id}`, { method: 'DELETE' }),
+
+  audit: (userName?: string) =>
+    request<AuditEntry[]>(`/api/audit${userName ? `?userName=${encodeURIComponent(userName)}` : ''}`),
+
+  projects: () => request<Project[]>('/api/projects'),
+  createProject: (body: unknown) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
+  setProjectStatus: (id: string, status: number) =>
+    request<{ updated: boolean }>(`/api/projects/${id}/status?status=${status}`, { method: 'POST' }),
+};

@@ -1,0 +1,202 @@
+using Bunyan.Api;
+using Bunyan.Application;
+using Bunyan.Domain;
+using Bunyan.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var settings = DatabaseSettings.FromConfiguration(
+    builder.Configuration[DatabaseSettings.ProviderKey],
+    builder.Configuration[DatabaseSettings.ConnectionKey],
+    Environment.GetEnvironmentVariable);
+
+var dbOptions = BunyanDatabase.Options(settings);
+
+builder.Services.AddSingleton(dbOptions);
+builder.Services.AddScoped<BunyanDbContext>();
+builder.Services.AddScoped<UserSession>();
+builder.Services.AddScoped<IUserContext>(sp => sp.GetRequiredService<UserSession>());
+builder.Services.AddScoped<IAuthorizer, Authorizer>();
+builder.Services.AddSingleton<IPasswordHasher>(_ => new PasswordHasher());
+builder.Services.AddScoped<ISetupService, SetupService>();
+builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
+builder.Services.AddScoped<IUserManagementService, UserManagementService>();
+builder.Services.AddScoped<IRoleManagementService, RoleManagementService>();
+builder.Services.AddScoped<IAuditLog, AuditLogService>();
+builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<IPostingService, PostingService>();
+builder.Services.AddScoped<ICancellationService, CancellationService>();
+builder.Services.AddDataProtection();
+builder.Services.AddSingleton<SessionCookie>();
+
+var app = builder.Build();
+
+// القاعدة تُجهَّز مرة عند الإقلاع: Migrations + تحقق الحمايات، بنفس مسار التطبيق المكتبي.
+DatabaseStatus status;
+await using (var db = new BunyanDbContext(dbOptions))
+    status = await DatabaseBootstrapper.InitializeAsync(db);
+
+app.Logger.LogInformation("BUNYAN API اتصال: {Connection}", settings.ConnectionString);
+app.Logger.LogInformation("BUNYAN API: {Provider} | مستندات {Documents} | قيود {Entries} | Migrations {Migrations}",
+    status.Provider, status.Documents, status.JournalEntries, status.AppliedMigrations);
+
+// الجلسة: تُقرأ من الكوكي الموقّع في كل طلب، وتُبنى منها هوية الطلب.
+app.Use(async (context, next) =>
+{
+    var cookie = context.RequestServices.GetRequiredService<SessionCookie>();
+    if (cookie.TryRead(context, out var payload) && payload is not null)
+    {
+        var session = context.RequestServices.GetRequiredService<UserSession>();
+        session.SignIn(
+            new AppUser { Id = payload.UserId, CompanyId = payload.CompanyId, DisplayName = payload.DisplayName },
+            (Permission)payload.Permissions);
+    }
+
+    await next();
+});
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+static IResult Problem(BunyanException failure) => failure.Error switch
+{
+    BunyanError.NotAuthenticated => Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 401),
+    BunyanError.InvalidCredentials or BunyanError.AccountLocked or BunyanError.AccountInactive =>
+        Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 401),
+    BunyanError.NotAuthorized => Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 403),
+    BunyanError.NotFound => Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 404),
+    BunyanError.CompanyMismatch or BunyanError.ProjectMismatch or BunyanError.ProjectClosed or BunyanError.DuplicateOperation
+        or BunyanError.AlreadyCancelled => Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 409),
+    _ => Results.Json(new { error = failure.Error.ToString(), message = failure.Message }, statusCode: 400),
+};
+
+// ---------- التجهيز الأول ----------
+app.MapGet("/api/setup/state", async (ISetupService setup, CancellationToken ct) =>
+    Results.Ok(await setup.GetStateAsync(ct)));
+
+app.MapPost("/api/setup", async (SetupRequest request, ISetupService setup, CancellationToken ct) =>
+{
+    try
+    {
+        return Results.Ok(await setup.CompleteAsync(request, ct));
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+});
+
+// ---------- الدخول والخروج ----------
+app.MapPost("/api/auth/login", async (SignInRequest request, IAuthenticationService authentication,
+    SessionCookie cookie, HttpContext context, CancellationToken ct) =>
+{
+    var result = await authentication.SignInAsync(request, ct);
+    if (!result.Success)
+        return Results.Json(new { error = result.Failure?.ToString(), message = "اسم المستخدم أو كلمة المرور غير صحيحة." }, statusCode: 401);
+
+    cookie.Write(context, result);
+    return Results.Ok(new { displayName = result.DisplayName, permissions = (int)result.Permissions });
+});
+
+app.MapPost("/api/auth/logout", async (IAuthenticationService authentication, SessionCookie cookie, HttpContext context, CancellationToken ct) =>
+{
+    await authentication.SignOutAsync(ct);
+    cookie.Clear(context);
+    return Results.Ok(new { signedOut = true });
+});
+
+app.MapGet("/api/auth/me", (IUserContext session) => session.IsAuthenticated
+    ? Results.Ok(new { displayName = session.DisplayName, permissions = (int)session.Permissions, userId = session.UserId, companyId = session.CompanyId })
+    : Results.Json(new { error = "NotAuthenticated" }, statusCode: 401));
+
+// ---------- المستخدمون ----------
+app.MapGet("/api/users", (IUserManagementService users, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await users.ListAsync(ct))));
+
+app.MapGet("/api/users/roles", (IUserManagementService users, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await users.ListRolesAsync(ct))));
+
+app.MapPost("/api/users", (CreateUserRequest request, IUserManagementService users, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await users.CreateAsync(request, ct))));
+
+app.MapPost("/api/users/{id:guid}/password", (Guid id, ResetPasswordRequest request, IUserManagementService users, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await users.ResetPasswordAsync(request with { UserId = id }, ct);
+        return Results.Ok(new { updated = true });
+    }));
+
+app.MapPost("/api/users/{id:guid}/active", (Guid id, bool isActive, IUserManagementService users, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await users.SetActiveAsync(id, isActive, ct);
+        return Results.Ok(new { updated = true });
+    }));
+
+app.MapPost("/api/users/{id:guid}/role", (Guid id, Guid roleId, IUserManagementService users, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await users.ChangeRoleAsync(id, roleId, ct);
+        return Results.Ok(new { updated = true });
+    }));
+
+// ---------- الأدوار ----------
+app.MapGet("/api/roles", (IRoleManagementService roles, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await roles.ListAsync(ct))));
+
+app.MapPost("/api/roles", (CreateRoleRequest request, IRoleManagementService roles, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await roles.CreateAsync(request, ct))));
+
+app.MapPut("/api/roles/{id:guid}", (Guid id, Permission permissions, IRoleManagementService roles, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await roles.UpdatePermissionsAsync(id, permissions, ct);
+        return Results.Ok(new { updated = true });
+    }));
+
+app.MapDelete("/api/roles/{id:guid}", (Guid id, IRoleManagementService roles, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await roles.DeleteAsync(id, ct);
+        return Results.Ok(new { deleted = true });
+    }));
+
+// ---------- سجل التدقيق ----------
+app.MapGet("/api/audit", (IAuditLog audit, string? userName, int? take, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await audit.QueryAsync(new AuditQuery(UserName: userName, Take: take ?? 200), ct))));
+
+// ---------- المشروعات ----------
+app.MapGet("/api/projects", (IProjectService projects, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await projects.ListAsync(ct))));
+
+app.MapPost("/api/projects", (CreateProjectRequest request, IProjectService projects, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await projects.CreateAsync(request, ct))));
+
+app.MapPut("/api/projects/{id:guid}", (Guid id, UpdateProjectRequest request, IProjectService projects, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await projects.UpdateAsync(id, request, ct))));
+
+app.MapPost("/api/projects/{id:guid}/status", (Guid id, ProjectStatus status, IProjectService projects, CancellationToken ct) =>
+    Guard(async () =>
+    {
+        await projects.SetStatusAsync(id, status, ct);
+        return Results.Ok(new { updated = true });
+    }));
+
+app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
+
+app.MapFallbackToFile("index.html");
+
+app.Run();
+
+static async Task<IResult> Guard(Func<Task<IResult>> action)
+{
+    try
+    {
+        return await action();
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+}

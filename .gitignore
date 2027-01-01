@@ -4,3 +4,6 @@ obj/
 *.db-wal
 *.db-shm
 .vs/
+
+web/node_modules/
+web/dist/

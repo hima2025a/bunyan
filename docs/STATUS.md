@@ -358,4 +358,55 @@ $ python3 scripts/compare-schema.py --sqlite bunyan.db --postgres bunyan_final
 - **واجهة WPF تبقى في المستودع كما هي**، بلا حذف وبلا تخفيف لأي اختبار من اختباراتها.
 - وظيفة `ui-windows` في CI صارت غير حاجبة (`continue-on-error: true`) لأنها لم تصل إلى الأخضر بعد، وسبب تعطّلها موثّق هنا: إغلاق شاشة إدارة كان يصل كطلب إغلاق للشاشة الرئيسية، ثم ثبت أن UIAutomation تسرد النافذة المملوكة داخل شجرة مالكها فكان محرّك الاختبار يخاطب النافذة الخطأ. آخر محاولة (commit `e8e2d9e` وما بعده) تستخدم `EnumWindows` ومقابض Win32 بدل شجرة UIAutomation، ولم تُشغَّل على Windows بعد.
 - **مسار التسليم الجديد**: واجهة ويب — خدمة ASP.NET Core فوق نفس طبقتَي Application وInfrastructure، وتطبيق React (Vite + TypeScript) بواجهة عربية RTL، واختبارات Playwright تعمل بلا واجهة رسومية على Linux.
-- حالة الويب: **لم تبدأ بعد**. لا شيء منها مبني ولا مُختبَر، ولن يُكتب هنا أنه يعمل قبل تشغيله فعلًا.
+- حالة الويب: **الخادم (API) يعمل ومُختبَر فعلًا؛ واجهة React لم تبدأ بعد.**
+
+### خدمة الويب `src/Bunyan.Api`
+
+- ASP.NET Core فوق نفس `Bunyan.Application` و`Bunyan.Infrastructure`، وكل نقطة تستدعي الخدمات نفسها (`SetupService`، `AuthenticationService`، `UserManagementService`، `RoleManagementService`، `AuditLogService`، `ProjectService`)؛ لا قواعد عمل في الكونترولرز.
+- الجلسة: `AuthenticationService.SignInAsync` تُنتج النتيجة، وتُحفظ في كوكي موقّع بـData Protection (`bunyan_session`)، ويُبنى منها `IUserContext` في كل طلب. لا مسار مصادقة ثانٍ ولا كلمات مرور في الكوكي.
+- الأخطاء تُترجم من `BunyanError` إلى 400/401/403/404/409.
+- التجهيز الأول يعمل عند الإقلاع: Migrations + تحقق الحمايات.
+
+**ما نُفِّذ فعلًا ونتيجته** (سكربت curl على SQLite، سجل حقيقي):
+
+| الخطوة | النتيجة |
+| --- | --- |
+| `GET /api/health` | `{"ok":true,"provider":"SQLite","migrations":7}` |
+| `GET /api/setup/state` | `isComplete:false` قبل التجهيز |
+| `POST /api/setup` | شركة + مدير نظام أُنشئا، `resumedFromPartialState:false` |
+| `POST /api/auth/login` | `{"displayName":"مدير النظام","permissions":63}` + كوكي |
+| `GET /api/auth/me` | المستخدم والشركة والصلاحيات |
+| `GET /api/roles` | أدوار النظام الثلاثة |
+| `GET /api/users` | المستخدم admin بدوره وآخر دخول |
+| `POST /api/projects` | مشروع `PRJ-001` بقيمة 1,200,000,000 |
+| `GET /api/audit` | قيد `ProjectCreated` للمشروع |
+| `GET /api/users` بلا كوكي | 401 |
+| دخول بكلمة مرور خاطئة | 401 |
+| `POST /api/auth/logout` ثم `GET /api/auth/me` | 401 بعد الخروج |
+
+### واجهة React (`web/`)
+
+- Vite + TypeScript + React، عربية RTL، الشاشات: التجهيز، الدخول، الهيكل الرئيسي، المشروعات، المستخدمون، الأدوار، سجل التدقيق.
+- البناء يخرج إلى `src/Bunyan.Api/wwwroot`، فيخدمه نفس الـAPI: أمر واحد للتشغيل (`dotnet run --project src/Bunyan.Api`).
+
+**ما نُفِّذ فعلًا ونتيجته**
+
+| الخطوة | النتيجة |
+| --- | --- |
+| `npm run build` | `tsc --noEmit` بلا أخطاء، و`vite build` أنتج `index.html` + JS 238.78 kB + CSS 1.54 kB |
+| `GET /` من الـAPI | يخدم صفحة React (`<html lang="ar" dir="rtl">`) |
+| `GET /assets/index-*.js` | 200، `text/javascript` |
+| `GET /projects` (مسار واجهة) | 200 عبر SPA fallback |
+| تجهيز + دخول من الـAPI | نجحا، والكوكي أعاد `permissions:63` |
+
+### اختبارات Playwright
+
+اختبار واحد يقود المتصفح فعليًا (Chromium بلا واجهة) من التجهيز إلى الخروج:
+
+    cd web && npx playwright test
+
+**ما نُفِّذ فعلًا ونتيجته**: `✓ 1 passed (6.9s)` — التجهيز الأول، الدخول، إنشاء مشروع `PRJ-001`، إنشاء مستخدم بدور «مطّلع»، شاشة الأدوار، سجل التدقيق يحتوي العملية، الخروج، ثم دخول المستخدم المحدود: لا يرى المستخدمين ولا الأدوار ولا سجل التدقيق، و`GET /api/users` بكوكيه يُعيد 403 من الخادم لا من الواجهة.
+
+**عيب حقيقي ظهر وأُصلح أثناء ذلك**: `globalSetup` كان يحذف ملف قاعدة البيانات بعد إقلاع الخادم، فبقي الخادم مفتوحًا على ملف محذوف، فنجحت القراءة وفشلت الكتابة بـ`SQLite Error 8: readonly database`. الحل: ملف قاعدة جديد لكل تشغيل بلا حذف بعد الإقلاع.
+
+**لم يُنفَّذ بعد**: تشغيل API على PostgreSQL، ووظيفة `web-e2e` في CI (أُضيفت إلى `build.yml` ولم تُشغَّل على GitHub بعد)، وتشغيل الواجهة على جهاز المستخدم.
