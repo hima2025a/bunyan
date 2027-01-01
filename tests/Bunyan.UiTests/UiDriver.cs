@@ -98,6 +98,39 @@ public sealed class UiDriver : IDisposable
         return text.ToString();
     }
 
+    /// <summary>
+    /// بحث جديد في كل مرة عن نافذة بعنوانها: لا يُعاد استخدام عنصر قديم لأن مقابض النوافذ
+    /// تتغير بعد فتح نافذة جديدة، والعنصر القديم قد يُشير إلى نافذة أخرى.
+    /// </summary>
+    public Window FindWindowByTitle(string titleContains, string? notContains = null, int seconds = 30)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                foreach (var window in _application.GetAllTopLevelWindows(_automation))
+                {
+                    var name = SafeName(window);
+                    if (!name.Contains(titleContains, StringComparison.Ordinal))
+                        continue;
+                    if (notContains is not null && name.Contains(notContains, StringComparison.Ordinal))
+                        continue;
+                    return window;
+                }
+            }
+            catch (Exception)
+            {
+                // إعادة المحاولة حتى انتهاء المدة.
+            }
+
+            Thread.Sleep(300);
+        }
+
+        throw new TimeoutException(
+            $"لم توجد نافذة تحمل «{titleContains}» خلال {seconds} ثانية." + Environment.NewLine + DescribeWindows(null));
+    }
+
     public Window WaitForWindow(string titleContains, int seconds = 30)
     {
         var deadline = DateTime.UtcNow.AddSeconds(seconds);

@@ -59,8 +59,14 @@ public sealed class FirstRunUiTests
             ui.Click(users, "Users.Create");
             Thread.Sleep(1000);
             ui.LogWindows("قبل إغلاق شاشة المستخدمين");
-            UiDriver.AssertDifferentWindow(users, main, "شاشة المستخدمين", "الشاشة الرئيسية");
-            ui.Close(users);
+
+            // بحث جديد عن النافذتين بمقبض كل واحدة، لا إعادة استخدام عنصر قديم.
+            var usersWindow = ui.FindWindowByTitle("المستخدمون");
+            var mainWindow = ui.FindWindowByTitle("بُنيان", notContains: "المستخدمون");
+            UiDriver.AssertDifferentWindow(usersWindow, mainWindow, "شاشة المستخدمين", "الشاشة الرئيسية");
+            ui.Close(usersWindow);
+
+            main = ui.FindWindowByTitle("بُنيان", notContains: "المستخدمون");
             Assert.True(ui.ElementExists(main, "Main.Roles"), "الشاشة الرئيسية أُغلقت بعد إغلاق شاشة المستخدمين.");
 
             // 5) شاشتا الأدوار وسجل التدقيق تُفتحان للمدير
