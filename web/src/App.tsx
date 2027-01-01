@@ -7,10 +7,10 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -172,6 +172,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
     { id: 'audit', label: 'سجل التدقيق', permission: P.ViewAuditLog },
+    { id: 'parties', label: 'العملاء والمقاولون', permission: P.ViewAccounting },
     { id: 'backup', label: 'النسخ الاحتياطي', permission: P.ManageMasterData },
   ];
 
@@ -221,6 +222,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
         {screen === 'audit' && <AuditScreen />}
+        {screen === 'parties' && <PartiesScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'backup' && <BackupScreen />}
       </main>
     </div>
@@ -2086,6 +2088,101 @@ function BackupScreen() {
         </tbody>
       </table>
       {files.length === 0 && <p className="muted" data-testid="backup-empty">لا توجد نسخ بعد.</p>}
+    </section>
+  );
+}
+
+/// دليل العملاء والمقاولين: كيان واحد بنوعين، الكود فريد داخل النوع، والإيقاف بدل الحذف.
+function PartiesScreen({ canManage }: { canManage: boolean }) {
+  const [kind, setKind] = useState(0);
+  const [parties, setParties] = useState<Party[]>([]);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [taxNumber, setTaxNumber] = useState('');
+  const [address, setAddress] = useState('');
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    setParties(await api.parties(kind));
+  }, [kind]);
+
+  useEffect(() => { void load().catch((e: ApiError) => setError(e.message)); }, [load]);
+
+  async function create() {
+    setError(''); setMessage('');
+    try {
+      const party = await api.createParty({
+        kind, code, name, phone: phone || null, taxNumber: taxNumber || null, address: address || null,
+      });
+      setMessage(`تم إضافة ${PARTY_KINDS[party.kind]} ${party.code} — ${party.name}`);
+      setCode(''); setName(''); setPhone(''); setTaxNumber(''); setAddress('');
+      await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  async function toggle(party: Party) {
+    setError(''); setMessage('');
+    try {
+      await api.setPartyActive(party.id, !party.isActive);
+      await load();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  return (
+    <section>
+      <h2>العملاء والمقاولون</h2>
+      <div className="row">
+        {PARTY_KINDS.map((label, index) => (
+          <button
+            key={label}
+            data-testid={`party-kind-${index}`}
+            className={kind === index ? 'active' : ''}
+            onClick={() => setKind(index)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {canManage && (
+        <div className="row">
+          <label>الكود<input data-testid="party-code" value={code} onChange={(e) => setCode(e.target.value)} /></label>
+          <label>الاسم<input data-testid="party-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label>الهاتف<input data-testid="party-phone" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+          <label>الرقم الضريبي<input data-testid="party-tax" value={taxNumber} onChange={(e) => setTaxNumber(e.target.value)} /></label>
+          <label>العنوان<input data-testid="party-address" value={address} onChange={(e) => setAddress(e.target.value)} /></label>
+          <button data-testid="party-create" onClick={create}>إضافة</button>
+        </div>
+      )}
+
+      {message && <p data-testid="party-message">{message}</p>}
+      {error && <p className="error" data-testid="party-error">{error}</p>}
+
+      <table data-testid="party-table">
+        <thead>
+          <tr><th>الكود</th><th>الاسم</th><th>الهاتف</th><th>الرقم الضريبي</th><th>الحالة</th><th /></tr>
+        </thead>
+        <tbody>
+          {parties.map((party) => (
+            <tr key={party.id} data-testid={`party-row-${party.code}`}>
+              <td>{party.code}</td>
+              <td>{party.name}</td>
+              <td>{party.phone ?? ''}</td>
+              <td>{party.taxNumber ?? ''}</td>
+              <td>{party.isActive ? 'نشط' : 'موقوف'}</td>
+              <td>
+                {canManage && (
+                  <button data-testid={`party-toggle-${party.code}`} onClick={() => toggle(party)}>
+                    {party.isActive ? 'إيقاف' : 'تنشيط'}
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }

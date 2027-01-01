@@ -40,6 +40,7 @@ builder.Services.AddScoped<IFinancialReportService, FinancialReportService>();
 builder.Services.AddScoped<IClosingService, ClosingService>();
 builder.Services.AddScoped<ICompanyProfileService, CompanyProfileService>();
 builder.Services.AddScoped<IBackupService, BackupService>();
+builder.Services.AddScoped<IPartyService, PartyService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -177,6 +178,19 @@ app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => sessio
             ? "انتهت الجلسة. سجّل الدخول من جديد."
             : "يجب تسجيل الدخول أولًا.",
     }, statusCode: 401));
+
+// ---------- العملاء والمقاولون ----------
+app.MapGet("/api/parties", (int? kind, IPartyService parties, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await parties.ListAsync(kind is { } k ? (PartyKind)k : null, ct))));
+
+app.MapPost("/api/parties", (SavePartyRequest request, IPartyService parties, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await parties.CreateAsync(request, ct))));
+
+app.MapPut("/api/parties/{id:guid}", (Guid id, SavePartyRequest request, IPartyService parties, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await parties.UpdateAsync(id, request, ct))));
+
+app.MapPost("/api/parties/{id:guid}/active", (Guid id, PartyActiveRequest request, IPartyService parties, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await parties.SetActiveAsync(id, request.Active, ct))));
 
 // ---------- النسخ الاحتياطي والاستعادة ----------
 app.MapGet("/api/backup", (IBackupService backups) => Guard(() =>
@@ -642,3 +656,5 @@ static async Task<IResult> Guard(Func<Task<IResult>> action)
 }
 
 record BackupRequest(string FileName);
+
+record PartyActiveRequest(bool Active);

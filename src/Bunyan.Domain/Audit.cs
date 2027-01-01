@@ -46,6 +46,8 @@ public enum AuditAction
     YearClosed = 40,
     BackupCreated = 41,
     BackupRestored = 42,
+    PartyCreated = 43,
+    PartyUpdated = 44,
 }
 
 /// <summary>

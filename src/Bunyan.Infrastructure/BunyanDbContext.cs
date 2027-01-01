@@ -27,6 +27,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<CertificateLine> CertificateLines => Set<CertificateLine>();
     public DbSet<FinanceMovement> FinanceMovements => Set<FinanceMovement>();
     public DbSet<Supplier> Suppliers => Set<Supplier>();
+    public DbSet<Party> Parties => Set<Party>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
     public DbSet<StoreItem> StoreItems => Set<StoreItem>();
@@ -241,6 +242,17 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.Name).HasMaxLength(128).IsRequired();
             e.Property(x => x.Phone).HasMaxLength(32);
             e.Property(x => x.TaxNumber).HasMaxLength(64);
+        });
+
+        model.Entity<Party>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Kind, x.Code }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(128).IsRequired();
+            e.Property(x => x.Phone).HasMaxLength(32);
+            e.Property(x => x.TaxNumber).HasMaxLength(64);
+            e.Property(x => x.Address).HasMaxLength(256);
         });
 
         model.Entity<PurchaseInvoice>(e =>

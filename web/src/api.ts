@@ -168,6 +168,18 @@ export type Project = {
   documentCount: number;
 };
 
+export type Party = {
+  id: string; kind: number; code: string; name: string;
+  phone: string | null; taxNumber: string | null; address: string | null; isActive: boolean;
+};
+
+export type SaveParty = {
+  kind: number; code: string; name: string;
+  phone: string | null; taxNumber: string | null; address: string | null;
+};
+
+export const PARTY_KINDS = ['عميل', 'مقاول باطن'];
+
 export type BackupFile = { fileName: string; fullPath: string; sizeBytes: number; createdAtUtc: string };
 
 export type BackupVerification = {
@@ -258,6 +270,13 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  parties: (kind?: number) => request<Party[]>(`/api/parties${kind === undefined ? '' : `?kind=${kind}`}`),
+  createParty: (body: SaveParty) => request<Party>('/api/parties', { method: 'POST', body: JSON.stringify(body) }),
+  updateParty: (id: string, body: SaveParty) =>
+    request<Party>(`/api/parties/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  setPartyActive: (id: string, active: boolean) =>
+    request<Party>(`/api/parties/${id}/active`, { method: 'POST', body: JSON.stringify({ active }) }),
 
   backups: () => request<{ folder: string; files: BackupFile[] }>('/api/backup'),
   createBackup: () => request<BackupFile>('/api/backup', { method: 'POST' }),
