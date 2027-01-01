@@ -55,6 +55,8 @@ public sealed class PaymentService(
                 throw new BunyanException(BunyanError.ProjectClosed, "المشروع مغلق، لا تُسجَّل عليه مدفوعات.");
         }
 
+        var allocations = await ValidateAllocationsAsync(request, ct);
+
         var accounts = await EnsureAccountsAsync(ct);
         var credit = request.Method == PaymentMethod.Cash ? accounts.Cash : accounts.Bank;
         var lines = new List<JournalLine>
@@ -79,16 +81,101 @@ public sealed class PaymentService(
             Notes = request.Notes,
             DocumentId = document.Id,
             CreatedByUserId = session.UserId,
+            Allocations = allocations,
         };
 
         db.Payments.Add(payment);
         await db.SaveChangesAsync(ct);
 
         await audit.RecordAsync(new AuditEvent(AuditAction.PaymentCreated, "Payment", payment.Id,
-            $"{payment.PartyName} بمبلغ {payment.Amount} ({payment.Method})"), ct);
+            $"{payment.PartyName} بمبلغ {payment.Amount} ({payment.Method})"
+            + (allocations.Count == 0 ? "" : $" موزّعة على {allocations.Count} مستند")), ct);
 
         return new PaymentView(payment.Id, payment.PartyName, payment.ProjectId, null, payment.PaymentDate,
             payment.Amount, payment.Method, payment.Reference, payment.DocumentId);
+    }
+
+    /// <summary>
+    /// تخصيص الدفعة على مستندات: مجموع التخصيص لا يتجاوز قيمة الدفعة، وكل مستند مرحّل ويخص نفس الجهة،
+    /// والمتبقي على المستند لا يصبح سالبًا.
+    /// </summary>
+    private async Task<List<PaymentAllocation>> ValidateAllocationsAsync(
+        CreatePaymentRequest request, CancellationToken ct)
+    {
+        if (request.Allocations is not { Count: > 0 } wanted)
+            return [];
+
+        var partyName = request.PartyName.Trim();
+        var total = wanted.Sum(a => a.Amount);
+        if (wanted.Any(a => a.Amount <= 0))
+            throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص يجب أن تكون أكبر من صفر.");
+        if (total > request.Amount)
+            throw new BunyanException(BunyanError.InvalidRequest, "مجموع التخصيصات أكبر من قيمة الدفعة.");
+
+        var open = (await OpenDocumentsAsync(partyName, ct)).ToDictionary(d => d.DocumentId);
+        var result = new List<PaymentAllocation>();
+
+        foreach (var allocation in wanted)
+        {
+            if (!open.TryGetValue(allocation.DocumentId, out var document) || document.Kind != allocation.Kind)
+                throw new BunyanException(BunyanError.InvalidRequest, "المستند المخصَّص غير مرحّل أو لا يخص هذه الجهة.");
+            if (allocation.Amount > document.Remaining)
+                throw new BunyanException(BunyanError.InvalidRequest,
+                    $"التخصيص أكبر من المتبقي على المستند {document.Reference} ({document.Remaining}).");
+
+            result.Add(new PaymentAllocation
+            {
+                CompanyId = CompanyId,
+                Kind = allocation.Kind,
+                DocumentRefId = allocation.DocumentId,
+                Amount = allocation.Amount,
+            });
+        }
+
+        return result;
+    }
+
+    public async Task<IReadOnlyList<OpenDocumentView>> OpenDocumentsAsync(string partyName, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var name = (partyName ?? "").Trim();
+        if (name.Length == 0)
+            return [];
+
+        var certificates = await db.Certificates.AsNoTracking()
+            .Where(c => c.CompanyId == CompanyId && c.Status == CertificateStatus.Posted
+                        && c.Kind != CertificateKind.Client && c.PayeeName == name)
+            .Select(c => new
+            {
+                c.Id, c.Year, c.Number, c.PeriodTo, Total = c.NetValue + c.TaxValue,
+            })
+            .ToListAsync(ct);
+
+        var purchases = await (from invoice in db.PurchaseInvoices.AsNoTracking()
+                               join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
+                               where invoice.CompanyId == CompanyId && invoice.Status == PurchaseStatus.Posted
+                                     && supplier.Name == name
+                               select new { invoice.Id, invoice.InvoiceDate, Total = invoice.Total + invoice.TaxValue })
+            .ToListAsync(ct);
+
+        var allocated = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId)
+            .GroupBy(a => a.DocumentRefId)
+            .Select(g => new { DocumentId = g.Key, Amount = g.Sum(x => x.Amount) })
+            .ToDictionaryAsync(x => x.DocumentId, x => x.Amount, ct);
+
+        var rows = certificates.Select(c => new OpenDocumentView(c.Id, PaymentDocumentKind.Certificate,
+                $"مستخلص {c.Year}/{c.Number}", c.PeriodTo, c.Total, allocated.GetValueOrDefault(c.Id),
+                c.Total - allocated.GetValueOrDefault(c.Id)))
+            .Concat(purchases.Select(i => new OpenDocumentView(i.Id, PaymentDocumentKind.PurchaseInvoice,
+                "فاتورة مشتريات", i.InvoiceDate, i.Total, allocated.GetValueOrDefault(i.Id),
+                i.Total - allocated.GetValueOrDefault(i.Id))))
+            .Where(d => d.Remaining > 0)
+            .OrderBy(d => d.Date)
+            .ToList();
+
+        return rows;
     }
 
     public async Task<IReadOnlyList<PayeeBalanceView>> BalancesAsync(CancellationToken ct = default)

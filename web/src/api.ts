@@ -172,6 +172,13 @@ export type Account = { id: string; code: string; name: string; isPostable: bool
 
 export type SaveAccount = { code: string; name: string; isPostable: boolean };
 
+export type OpenDocument = {
+  documentId: string; kind: number; reference: string; date: string;
+  total: number; allocated: number; remaining: number;
+};
+
+export type PaymentAllocationInput = { documentId: string; kind: number; amount: number };
+
 export type VatReportLine = { accountCode: string; accountName: string; debit: number; credit: number; net: number };
 
 export type VatReport = {
@@ -368,6 +375,8 @@ export const api = {
   createExpense: (body: unknown) => request<Expense>('/api/expenses', { method: 'POST', body: JSON.stringify(body) }),
 
   payments: () => request<Payment[]>('/api/payments'),
+  openDocuments: (partyName: string) =>
+    request<OpenDocument[]>(`/api/payments/open-documents?partyName=${encodeURIComponent(partyName)}`),
   paymentBalances: () => request<PayeeBalance[]>('/api/payments/balances'),
   createPayment: (body: unknown) => request<Payment>('/api/payments', { method: 'POST', body: JSON.stringify(body) }),
 

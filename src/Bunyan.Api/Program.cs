@@ -377,6 +377,9 @@ app.MapGet("/api/payments", (string? partyName, IPaymentService payments, Cancel
 app.MapGet("/api/payments/balances", (IPaymentService payments, CancellationToken ct) =>
     Guard(async () => Results.Ok(await payments.BalancesAsync(ct))));
 
+app.MapGet("/api/payments/open-documents", (string partyName, IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.OpenDocumentsAsync(partyName, ct))));
+
 app.MapPost("/api/payments", (CreatePaymentRequest request, Guid? operationId, IPaymentService payments, CancellationToken ct) =>
     Guard(async () => Results.Ok(await payments.CreateAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
 

@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -1182,6 +1182,8 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
   const [form, setForm] = useState({
     partyName: '', projectId: '', paymentDate: '2027-01-25', amount: '', method: '1', reference: '',
   });
+  const [openDocuments, setOpenDocuments] = useState<OpenDocument[]>([]);
+  const [allocationAmounts, setAllocationAmounts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -1200,9 +1202,27 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
 
   useEffect(() => { void load(); }, [load]);
 
+  async function showOpenDocuments() {
+    setError('');
+    try {
+      setOpenDocuments(await api.openDocuments(form.partyName));
+      setAllocationAmounts({});
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
   async function create(event: React.FormEvent) {
     event.preventDefault();
     try {
+      const allocations = openDocuments
+        .filter((document) => Number(allocationAmounts[document.documentId] ?? 0) > 0)
+        .map((document) => ({
+          documentId: document.documentId,
+          kind: document.kind,
+          amount: toMinor(allocationAmounts[document.documentId]),
+        }));
+
       await api.createPayment({
         partyName: form.partyName,
         projectId: form.projectId || null,
@@ -1211,8 +1231,11 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
         method: Number(form.method),
         reference: form.reference || null,
         notes: null,
+        allocations: allocations.length > 0 ? allocations : null,
       });
       setForm({ ...form, partyName: '', amount: '', reference: '' });
+      setOpenDocuments([]);
+      setAllocationAmounts({});
       await load();
     } catch (failure) {
       setError(describe(failure));
@@ -1241,6 +1264,33 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
           {balances.length === 0 && <tr><td colSpan={6} className="muted">لا أرصدة بعد.</td></tr>}
         </tbody>
       </table>
+
+      {openDocuments.length > 0 && (
+        <div className="card">
+          <h3>تخصيص الدفعة على مستندات {form.partyName}</h3>
+          <table data-testid="open-documents-table">
+            <thead><tr><th>المستند</th><th>التاريخ</th><th>الإجمالي</th><th>المخصص</th><th>المتبقي</th><th>تخصيص الآن</th></tr></thead>
+            <tbody>
+              {openDocuments.map((document) => (
+                <tr key={document.documentId} data-testid={`open-document-${document.reference}`}>
+                  <td>{document.reference}</td>
+                  <td>{document.date}</td>
+                  <td>{money(document.total)}</td>
+                  <td>{money(document.allocated)}</td>
+                  <td>{money(document.remaining)}</td>
+                  <td>
+                    <input
+                      data-testid={`allocation-${document.reference}`}
+                      value={allocationAmounts[document.documentId] ?? ''}
+                      onChange={(e) => setAllocationAmounts({ ...allocationAmounts, [document.documentId]: e.target.value })}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <h3>المدفوعات</h3>
       <table data-testid="payments-table">
@@ -1282,6 +1332,9 @@ function PaymentsScreen({ canPost }: { canPost: boolean }) {
             </label>
           </div>
           <label>مرجع<input data-testid="payment-reference" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
+          <button type="button" data-testid="payment-open-documents" onClick={showOpenDocuments}>
+            عرض المستندات المفتوحة
+          </button>
           <button type="submit" data-testid="payment-create">تسجيل السداد</button>
         </form>
       )}

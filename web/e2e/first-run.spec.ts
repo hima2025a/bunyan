@@ -166,7 +166,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('payment-party').fill('مورد الحديد');
   await page.getByTestId('payment-amount').fill('5000');
   await page.getByTestId('payment-reference').fill('REF-1');
+  // تخصيص جزء من الدفعة على فاتورة المشتريات المفتوحة
+  await page.getByTestId('payment-open-documents').click();
+  await expect(page.getByTestId('open-documents-table')).toContainText('فاتورة مشتريات');
+  await page.getByTestId('allocation-فاتورة مشتريات').fill('2000');
   await page.getByTestId('payment-create').click();
+
+  // بعد السداد: المتبقي على المستند نزل بمقدار التخصيص
+  await page.getByTestId('payment-party').fill('مورد الحديد');
+  await page.getByTestId('payment-open-documents').click();
+  await expect(page.getByTestId('open-documents-table')).toContainText('٢٬٠٠٠');
 
   await expect(page.getByTestId('payments-table')).toContainText('مورد الحديد');
   await expect(page.getByTestId('balance-مورد الحديد')).toContainText('٥٬٠٠٠');

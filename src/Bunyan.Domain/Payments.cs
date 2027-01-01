@@ -18,6 +18,27 @@ public sealed class Payment : Entity
     public Guid DocumentId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public Guid? CreatedByUserId { get; set; }
+    public List<PaymentAllocation> Allocations { get; set; } = [];
+}
+
+public enum PaymentDocumentKind
+{
+    /// <summary>مستخلص مقاول باطن أو عمالة.</summary>
+    Certificate = 0,
+
+    /// <summary>فاتورة مشتريات.</summary>
+    PurchaseInvoice = 1,
+}
+
+/// <summary>
+/// تخصيص جزء من الدفعة على مستند معيّن: يجعل «المتبقي على المستند» معروفًا بدل رصيد بالاسم فقط.
+/// </summary>
+public sealed class PaymentAllocation : Entity
+{
+    public Guid PaymentId { get; set; }
+    public PaymentDocumentKind Kind { get; set; }
+    public Guid DocumentRefId { get; set; }
+    public long Amount { get; set; }
 }
 
 public static class PaymentRules
