@@ -74,8 +74,11 @@ public sealed class DatabaseStartupTests
         var sqliteMigrations = sqlite.Database.GetMigrations().ToList();
         var postgresMigrations = postgres.Database.GetMigrations().ToList();
 
-        Assert.Equal(2, sqliteMigrations.Count);
-        Assert.Equal(2, postgresMigrations.Count);
+        // العدد يتغيّر مع كل مرحلة، فالمهم أن كل مزود قرأ مجمّعه هو لا مجمّع الآخر.
+        Assert.NotEmpty(sqliteMigrations);
+        Assert.Equal(sqliteMigrations.Count, postgresMigrations.Count);
+        Assert.Contains(sqliteMigrations, m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
+        Assert.Contains(postgresMigrations, m => m.EndsWith("_InitialCreate", StringComparison.Ordinal));
         // كل مزود قرأ مجمّعه: معرّفات الـMigration تحمل طوابع زمنية مختلفة (23446 مقابل 23450).
         Assert.NotEqual(sqliteMigrations[0], postgresMigrations[0]);
     }
@@ -93,7 +96,7 @@ public sealed class DatabaseStartupTests
 
             Assert.True(status.IsHealthy);
             Assert.Equal("SQLite", status.Provider);
-            Assert.Equal(2, status.AppliedMigrations);
+            Assert.Equal(db.Database.GetMigrations().Count(), status.AppliedMigrations);
             Assert.Empty(status.PendingMigrations);
             Assert.Empty(status.MissingGuards);
             Assert.Equal(DatabaseGuards.Guards.Length, status.InstalledGuards.Count);

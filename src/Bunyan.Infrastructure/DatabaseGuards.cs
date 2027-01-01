@@ -17,6 +17,7 @@ public static class DatabaseGuards
 
     public static readonly Guard[] Guards =
     [
+        new("trg_company_singleton", "Companies", "INSERT"),
         new("trg_doc_insert", "Documents", "INSERT"),
         new("trg_doc_delete", "Documents", "DELETE"),
         new("trg_doc_update", "Documents", "UPDATE"),
@@ -46,7 +47,7 @@ public static class DatabaseGuards
     /// <summary>دوال PostgreSQL التي تُنشئها الحمايات، لحذفها في Down.</summary>
     public static readonly string[] PostgresFunctions =
     [
-        "trg_doc_insert_fn", "trg_doc_delete_fn", "trg_doc_update_fn", "trg_doc_draft_cancel_fn",
+        "trg_company_singleton_fn", "trg_doc_insert_fn", "trg_doc_delete_fn", "trg_doc_update_fn", "trg_doc_draft_cancel_fn",
         "trg_entry_insert_fn", "trg_entry_period_fn", "trg_entry_delete_fn", "trg_entry_update_fn",
         "trg_entry_balance_fn", "trg_entry_mirror_fn",
         "trg_line_insert_fn", "trg_line_project_fn", "trg_line_delete_fn", "trg_line_update_fn",
@@ -66,17 +67,26 @@ public static class DatabaseGuards
     // ===== العمود المحمي: أي تغيير فيه على مستند مُرحَّل مرفوض =====
 
     private const string SqliteDocImmutable = """
-        NEW."Id" IS NOT OLD."Id" OR NEW."CompanyId" IS NOT OLD."CompanyId" OR NEW."DocType" IS NOT OLD."DocType" OR NEW."Year" IS NOT OLD."Year" OR NEW."Number" IS NOT OLD."Number" OR NEW."DocDate" IS NOT OLD."DocDate" OR NEW."CreatedAtUtc" IS NOT OLD."CreatedAtUtc" OR NEW."OperationId" IS NOT OLD."OperationId" OR NEW."RequestHash" IS NOT OLD."RequestHash" OR NEW."ProjectId" IS NOT OLD."ProjectId"
+        NEW."Id" IS NOT OLD."Id" OR NEW."CompanyId" IS NOT OLD."CompanyId" OR NEW."DocType" IS NOT OLD."DocType" OR NEW."Year" IS NOT OLD."Year" OR NEW."Number" IS NOT OLD."Number" OR NEW."DocDate" IS NOT OLD."DocDate" OR NEW."CreatedAtUtc" IS NOT OLD."CreatedAtUtc" OR NEW."OperationId" IS NOT OLD."OperationId" OR NEW."RequestHash" IS NOT OLD."RequestHash" OR NEW."ProjectId" IS NOT OLD."ProjectId" OR NEW."CreatedByUserId" IS NOT OLD."CreatedByUserId"
         """;
 
     private const string PgDocImmutable = """
-        NEW."Id" IS DISTINCT FROM OLD."Id" OR NEW."CompanyId" IS DISTINCT FROM OLD."CompanyId" OR NEW."DocType" IS DISTINCT FROM OLD."DocType" OR NEW."Year" IS DISTINCT FROM OLD."Year" OR NEW."Number" IS DISTINCT FROM OLD."Number" OR NEW."DocDate" IS DISTINCT FROM OLD."DocDate" OR NEW."CreatedAtUtc" IS DISTINCT FROM OLD."CreatedAtUtc" OR NEW."OperationId" IS DISTINCT FROM OLD."OperationId" OR NEW."RequestHash" IS DISTINCT FROM OLD."RequestHash" OR NEW."ProjectId" IS DISTINCT FROM OLD."ProjectId"
+        NEW."Id" IS DISTINCT FROM OLD."Id" OR NEW."CompanyId" IS DISTINCT FROM OLD."CompanyId" OR NEW."DocType" IS DISTINCT FROM OLD."DocType" OR NEW."Year" IS DISTINCT FROM OLD."Year" OR NEW."Number" IS DISTINCT FROM OLD."Number" OR NEW."DocDate" IS DISTINCT FROM OLD."DocDate" OR NEW."CreatedAtUtc" IS DISTINCT FROM OLD."CreatedAtUtc" OR NEW."OperationId" IS DISTINCT FROM OLD."OperationId" OR NEW."RequestHash" IS DISTINCT FROM OLD."RequestHash" OR NEW."ProjectId" IS DISTINCT FROM OLD."ProjectId" OR NEW."CreatedByUserId" IS DISTINCT FROM OLD."CreatedByUserId"
         """;
 
     // ===== SQLite =====
 
     public static readonly string[] Sqlite =
     [
+        // --- Companies: شركة واحدة لكل تنصيب بعد إتمام التجهيز الأول ---
+        """
+        DROP TRIGGER IF EXISTS trg_company_singleton
+        """,
+        """
+        CREATE TRIGGER trg_company_singleton BEFORE INSERT ON "Companies"
+        WHEN EXISTS (SELECT 1 FROM "Installations" WHERE "CompanyId" IS NOT NULL)
+        BEGIN SELECT RAISE(ABORT, 'single company installation'); END
+        """,
         // --- Documents: الإدراج ---
         """
         DROP TRIGGER IF EXISTS trg_doc_insert
@@ -110,7 +120,7 @@ public static class DatabaseGuards
         WHEN OLD."Status" = 2 OR (OLD."Status" = 1 AND (
         {SqliteDocImmutable}
         OR NOT COALESCE((NEW."Status" = 2 AND NEW."CancelReason" IS NOT NULL AND LENGTH(TRIM(NEW."CancelReason")) > 0
-        AND NEW."CancelledAtUtc" IS NOT NULL
+        AND NEW."CancelledAtUtc" IS NOT NULL AND NEW."CancelledByUserId" IS NOT NULL
         AND EXISTS (SELECT 1 FROM "JournalEntries" r WHERE r."DocumentId" = OLD."Id"
           AND r."CompanyId" = OLD."CompanyId" AND r."EntryPurpose" = 'Reversal' AND r."IsSealed")), 0)))
         BEGIN SELECT RAISE(ABORT, 'posted document'); END
@@ -243,6 +253,20 @@ public static class DatabaseGuards
 
     public static readonly string[] Postgres =
     [
+        // --- Companies: شركة واحدة لكل تنصيب بعد إتمام التجهيز الأول ---
+        """
+        CREATE OR REPLACE FUNCTION trg_company_singleton_fn() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN
+        IF EXISTS (SELECT 1 FROM "Installations" WHERE "CompanyId" IS NOT NULL) THEN
+          RAISE EXCEPTION 'single company installation';
+        END IF;
+        RETURN NEW;
+        END $$
+        """,
+        """
+        CREATE OR REPLACE TRIGGER trg_company_singleton BEFORE INSERT ON "Companies"
+        FOR EACH ROW EXECUTE FUNCTION trg_company_singleton_fn()
+        """,
         // --- Documents: الإدراج ---
         """
         CREATE OR REPLACE FUNCTION trg_doc_insert_fn() RETURNS trigger LANGUAGE plpgsql AS
@@ -281,7 +305,7 @@ public static class DatabaseGuards
         IF OLD."Status" = 2 OR (OLD."Status" = 1 AND (
         {PgDocImmutable}
         OR NOT COALESCE((NEW."Status" = 2 AND NEW."CancelReason" IS NOT NULL AND LENGTH(TRIM(NEW."CancelReason")) > 0
-        AND NEW."CancelledAtUtc" IS NOT NULL
+        AND NEW."CancelledAtUtc" IS NOT NULL AND NEW."CancelledByUserId" IS NOT NULL
         AND EXISTS (SELECT 1 FROM "JournalEntries" r WHERE r."DocumentId" = OLD."Id"
           AND r."CompanyId" = OLD."CompanyId" AND r."EntryPurpose" = 'Reversal' AND r."IsSealed")), FALSE)))
         THEN RAISE EXCEPTION 'posted document'; END IF;

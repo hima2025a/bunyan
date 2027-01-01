@@ -47,6 +47,26 @@ def main() -> int:
                   f"where table_name='{table}' and table_schema='public'")
         return [(name, 1 if nullable == "NO" else 0) for name, nullable in (row.split("|") for row in rows)]
 
+    def sq_primary_keys() -> dict[str, tuple]:
+        keys = {}
+        for table in sq_tables:
+            columns = sorted(r[1] for r in q(f'pragma table_info("{table}")') if r[5])
+            keys[table] = tuple(columns)
+        return keys
+
+    def pg_primary_keys() -> dict[str, tuple]:
+        keys = {}
+        for row in pg("""
+                select t.relname, array_to_string(array_agg(a.attname order by a.attname), ',')
+                from pg_index i
+                join pg_class t on t.oid = i.indrelid
+                join pg_attribute a on a.attrelid = t.oid and a.attnum = any(i.indkey)
+                where i.indisprimary and t.relnamespace = 'public'::regnamespace
+                group by t.relname"""):
+            table, columns = row.split("|")
+            keys[table] = tuple(sorted(columns.split(",")))
+        return keys
+
     def sq_indexes() -> set:
         found = set()
         for name, table in q("select name, tbl_name from sqlite_master where type='index'").copy():
@@ -130,7 +150,10 @@ def main() -> int:
     for table in column_diffs:
         print(f"   {table}: sqlite={sq_columns(table)} postgres={pg_columns(table)}")
 
-    sq_idx, pg_idx = sq_indexes(), pg_indexes()
+    # فهرس المفتاح الأساسي ضمني في SQLite (rowid) وصريح في PostgreSQL: يُستبعد من المقارنة.
+    sq_pk, pg_pk = sq_primary_keys(), pg_primary_keys()
+    sq_idx = {i for i in sq_indexes() if i[1] != sq_pk.get(i[0])}
+    pg_idx = {i for i in pg_indexes() if i[1] != pg_pk.get(i[0])}
     report(f"الفهارس ({len(sq_idx)})", sq_idx, pg_idx,
            lambda a, b: [print("   SQLite فقط:", x) for x in sorted(a - b, key=str)] +
                         [print("   PostgreSQL فقط:", x) for x in sorted(b - a, key=str)])

@@ -1,0 +1,90 @@
+using Bunyan.Domain;
+
+namespace Bunyan.Application;
+
+public enum AuthFailure
+{
+    InvalidCredentials,
+    LockedOut,
+    Inactive,
+    SetupRequired,
+}
+
+public sealed record AuthResult(
+    bool Success,
+    Guid? UserId,
+    Guid? CompanyId,
+    string DisplayName,
+    Permission Permissions,
+    AuthFailure? Failure)
+{
+    public static AuthResult Ok(AppUser user, Permission permissions) =>
+        new(true, user.Id, user.CompanyId, user.DisplayName, permissions, null);
+
+    public static AuthResult Fail(AuthFailure failure) =>
+        new(false, null, null, "", Permission.None, failure);
+}
+
+public sealed record SignInRequest(string UserName, string Password);
+
+public sealed record ChangePasswordRequest(Guid UserId, string CurrentPassword, string NewPassword);
+
+/// <summary>تجزئة كلمة المرور والتحقق منها. التنفيذ في طبقة Infrastructure.</summary>
+public interface IPasswordHasher
+{
+    string Hash(string password);
+    bool Verify(string hash, string password);
+    bool NeedsRehash(string hash);
+}
+
+/// <summary>هوية المستخدم الحالي داخل التطبيق. تُستخدم لفرض الصلاحيات وربط العمليات بالمستخدم.</summary>
+public interface IUserContext
+{
+    bool IsAuthenticated { get; }
+    Guid? UserId { get; }
+    Guid? CompanyId { get; }
+    string DisplayName { get; }
+    Permission Permissions { get; }
+    bool Has(Permission permission);
+    void SignIn(AppUser user, Permission permissions);
+    void SignOut();
+}
+
+public interface IAuthenticationService
+{
+    Task<AuthResult> SignInAsync(SignInRequest request, CancellationToken ct = default);
+    Task<AuthResult> ChangePasswordAsync(ChangePasswordRequest request, CancellationToken ct = default);
+    Task SignOutAsync(CancellationToken ct = default);
+}
+
+/// <summary>حالة التجهيز الأول كما تُعرض للمعالج.</summary>
+public sealed record SetupState(
+    bool IsComplete,
+    bool CompanyReady,
+    bool MasterDataReady,
+    bool AdministratorReady,
+    string? CompanyName,
+    DateTime? CompletedAtUtc);
+
+public sealed record SetupRequest(
+    string CompanyName,
+    string CountryCode,
+    string CurrencyCode,
+    string AdministratorUserName,
+    string AdministratorDisplayName,
+    string Password,
+    string ConfirmPassword);
+
+public sealed record SetupResult(Guid CompanyId, Guid AdministratorId, bool ResumedFromPartialState);
+
+public interface ISetupService
+{
+    Task<SetupState> GetStateAsync(CancellationToken ct = default);
+    Task<SetupResult> CompleteAsync(SetupRequest request, CancellationToken ct = default);
+}
+
+/// <summary>يفرض الصلاحيات في طبقة Application قبل أي عملية.</summary>
+public interface IAuthorizer
+{
+    void Ensure(Permission permission);
+}

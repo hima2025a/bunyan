@@ -9,10 +9,13 @@ namespace Bunyan.Infrastructure;
 /// استخدم DbContext جديدًا لكل عملية.
 /// فحص المستندات المرتبطة (تحصيل على مستخلص مثلًا) يضاف مع وحداتها.
 /// </summary>
-public sealed class CancellationService(BunyanDbContext db) : ICancellationService
+public sealed class CancellationService(BunyanDbContext db, IAuthorizer authorizer, IUserContext user)
+    : ICancellationService
 {
     public async Task<Document> CancelAsync(CancellationRequest request, CancellationToken ct = default)
     {
+        authorizer.Ensure(Permission.CancelDocuments);
+
         if (string.IsNullOrWhiteSpace(request.Reason))
             throw new BunyanException(BunyanError.InvalidRequest, "سبب الإلغاء مطلوب.");
 
@@ -82,6 +85,7 @@ public sealed class CancellationService(BunyanDbContext db) : ICancellationServi
         document.Status = DocumentStatus.Cancelled;
         document.CancelReason = request.Reason.Trim();
         document.CancelledAtUtc = DateTime.UtcNow;
+        document.CancelledByUserId = user.UserId;
         await db.SaveChangesAsync(ct);
 
         await tx.CommitAsync(ct);

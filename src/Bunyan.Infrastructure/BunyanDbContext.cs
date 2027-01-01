@@ -19,6 +19,9 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
     public DbSet<JournalLine> JournalLines => Set<JournalLine>();
     public DbSet<FiscalPeriod> FiscalPeriods => Set<FiscalPeriod>();
+    public DbSet<AppUser> Users => Set<AppUser>();
+    public DbSet<Role> Roles => Set<Role>();
+    public DbSet<Installation> Installations => Set<Installation>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -49,6 +52,13 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
             e.HasIndex(x => new { x.CompanyId, x.DocType, x.Year, x.Number }).IsUnique();
             e.HasIndex(x => new { x.CompanyId, x.OperationId }).IsUnique();
+            // الهوية مرتبطة بالمستند: لا يمكن ترحيل أو إلغاء باسم مستخدم غير موجود في نفس الشركة.
+            e.HasOne<AppUser>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.CreatedByUserId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+            e.HasOne<AppUser>().WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.CancelledByUserId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
         });
 
         model.Entity<FiscalPeriod>(e =>
@@ -91,6 +101,33 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
             e.ToTable(t => t.HasCheckConstraint("CK_JournalLines_OneSide",
                 "(\"Debit\" > 0 AND \"Credit\" = 0) OR (\"Credit\" > 0 AND \"Debit\" = 0)"));
+        });
+
+        model.Entity<Role>(e =>
+        {
+            Tenant(e);
+            e.Property(x => x.Name).HasMaxLength(64).IsRequired();
+            e.HasIndex(x => new { x.CompanyId, x.Name }).IsUnique();
+        });
+
+        model.Entity<AppUser>(e =>
+        {
+            Tenant(e);
+            e.Property(x => x.UserName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.NormalizedUserName).HasMaxLength(64).IsRequired();
+            e.Property(x => x.DisplayName).HasMaxLength(128).IsRequired();
+            e.Property(x => x.PasswordHash).HasMaxLength(256).IsRequired();
+            e.HasIndex(x => new { x.CompanyId, x.NormalizedUserName }).IsUnique();
+            e.HasOne(x => x.Role).WithMany()
+                .HasForeignKey(x => new { x.CompanyId, x.RoleId })
+                .HasPrincipalKey(x => new { x.CompanyId, x.Id });
+        });
+
+        model.Entity<Installation>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId);
         });
 
         // لا يوجد Cascade Delete في أي علاقة.

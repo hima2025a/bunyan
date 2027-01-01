@@ -11,10 +11,12 @@ namespace Bunyan.Infrastructure;
 /// أي فشل في المنتصف (مفتاح أجنبي، Trigger، تكرار) يُلغي المعاملة كلها:
 /// لا مستند، ولا قيد، ولا رقم مستهلك من المسلسل.
 /// </summary>
-public sealed class PostingService(BunyanDbContext db) : IPostingService
+public sealed class PostingService(BunyanDbContext db, IAuthorizer authorizer, IUserContext user)
+    : IPostingService
 {
     public async Task<Document> PostAsync(PostingRequest request, CancellationToken ct = default)
     {
+        authorizer.Ensure(Permission.PostDocuments);
         Validate(request);
         var hash = Hash(request);
 
@@ -56,6 +58,7 @@ public sealed class PostingService(BunyanDbContext db) : IPostingService
             OperationId = request.OperationId,
             RequestHash = hash,
             ProjectId = request.ProjectId,
+            CreatedByUserId = user.UserId,
         };
         db.Documents.Add(document);
 

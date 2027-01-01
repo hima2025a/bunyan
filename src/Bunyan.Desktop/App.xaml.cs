@@ -62,6 +62,11 @@ public partial class App : System.Windows.Application
         new ServiceCollection()
             .AddSingleton(options)
             .AddTransient<BunyanDbContext>()
+            .AddSingleton<IUserContext, UserSession>()
+            .AddSingleton<IAuthorizer, Authorizer>()
+            .AddSingleton<IPasswordHasher>(_ => new PasswordHasher())
+            .AddTransient<ISetupService, SetupService>()
+            .AddTransient<IAuthenticationService, AuthenticationService>()
             .AddTransient<IPostingService, PostingService>()
             .AddTransient<ICancellationService, CancellationService>()
             .BuildServiceProvider();

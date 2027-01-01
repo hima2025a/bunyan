@@ -22,6 +22,12 @@ public sealed class TestDb : IAsyncDisposable
     public Guid CashA { get; private set; }
     public Guid RevenueA { get; private set; }
     public Guid ProjectB { get; private set; }
+    public Guid AdministratorId { get; private set; }
+    public Guid AdministratorRoleId { get; private set; }
+    public const string AdministratorPassword = "Test-Admin-2027";
+
+    /// <summary>جلسة مستخدم إداري كامل الصلاحيات، تُستخدم في اختبارات الترحيل والإلغاء.</summary>
+    public UserSession Session { get; private set; } = new();
 
     public BunyanDbContext NewContext() => new(_options);
 
@@ -31,7 +37,13 @@ public sealed class TestDb : IAsyncDisposable
             .UseSqlite($"Data Source={SqlitePath}")
             .Options);
 
-    public static async Task<TestDb> CreateAsync(params IInterceptor[] interceptors)
+    /// <summary>قاعدة جديدة بلا بيانات أساسية: للتجهيز الأول واختبارات الشركة الواحدة.</summary>
+    public static Task<TestDb> CreateBareAsync() => CreateAsync(seed: false);
+
+    public static async Task<TestDb> CreateAsync(params IInterceptor[] interceptors) =>
+        await CreateAsync(true, interceptors);
+
+    public static async Task<TestDb> CreateAsync(bool seed, params IInterceptor[] interceptors)
     {
         var t = new TestDb();
         if (UsePostgres)
@@ -50,7 +62,8 @@ public sealed class TestDb : IAsyncDisposable
 
         await using var db = t.NewContext();
         await DatabaseInitializer.InitializeAsync(db);
-        await t.SeedAsync(db);
+        if (seed)
+            await t.SeedAsync(db);
         return t;
     }
 
@@ -69,7 +82,27 @@ public sealed class TestDb : IAsyncDisposable
             new FiscalPeriod { CompanyId = a.Id, Year = 2027, Month = 1 },
             new FiscalPeriod { CompanyId = a.Id, Year = 2027, Month = 2 });
         await db.SaveChangesAsync();
+
+        var role = Role.Administrator(a.Id);
+        var administrator = new AppUser
+        {
+            CompanyId = a.Id,
+            UserName = "admin",
+            NormalizedUserName = AppUser.Normalize("admin"),
+            DisplayName = "مدير الاختبار",
+            PasswordHash = new PasswordHasher(iterations: 10_000).Hash(AdministratorPassword),
+            SecurityStamp = Guid.CreateVersion7(),
+            CreatedAtUtc = DateTime.UtcNow,
+            RoleId = role.Id,
+        };
+        db.AddRange(role, administrator);
+        await db.SaveChangesAsync();
+
         (CompanyA, CompanyB, CashA, RevenueA, ProjectB) = (a.Id, b.Id, cash.Id, revenue.Id, projectB.Id);
+        (AdministratorId, AdministratorRoleId) = (administrator.Id, role.Id);
+
+        Session = new UserSession();
+        Session.SignIn(administrator, role.Permissions);
     }
 
     public PostingRequest Request(long amount = 10_000, Guid? operationId = null, Guid? projectId = null,
@@ -81,18 +114,35 @@ public sealed class TestDb : IAsyncDisposable
             new JournalLine { AccountId = creditAccount ?? RevenueA, Credit = amount },
         ]);
 
+    public IAuthorizer Authorizer => new Authorizer(Session);
+
     public async Task<Document> PostAsync(PostingRequest request)
     {
         await using var db = NewContext();
-        return await new PostingService(db).PostAsync(request);
+        return await new PostingService(db, Authorizer, Session).PostAsync(request);
+    }
+
+    /// <summary>خدمة ترحيل بجلسة مختلفة، لاختبار رفض الصلاحيات.</summary>
+    public async Task<Document> PostAsAsync(IUserContext user, PostingRequest request)
+    {
+        await using var db = NewContext();
+        return await new PostingService(db, new Authorizer(user), user).PostAsync(request);
     }
 
     public async Task<Document> CancelAsync(Guid documentId, DateOnly? date = null,
         string reason = "خطأ إدخال", Guid? company = null)
     {
         await using var db = NewContext();
-        return await new CancellationService(db).CancelAsync(new CancellationRequest(
+        return await new CancellationService(db, Authorizer, Session).CancelAsync(new CancellationRequest(
             company ?? CompanyA, documentId, date ?? new DateOnly(2027, 2, 1), reason));
+    }
+
+    /// <summary>إلغاء بجلسة مختلفة، لاختبار رفض الصلاحيات.</summary>
+    public async Task<Document> CancelAsAsync(IUserContext user, Guid documentId)
+    {
+        await using var db = NewContext();
+        return await new CancellationService(db, new Authorizer(user), user).CancelAsync(
+            new CancellationRequest(CompanyA, documentId, new DateOnly(2027, 2, 1), "سبب"));
     }
 
     public async ValueTask DisposeAsync()

@@ -10,6 +10,15 @@ public enum BunyanError
     CompanyMismatch,
     DuplicateOperation,
     AlreadyCancelled,
+    NotAuthenticated,
+    NotAuthorized,
+    InvalidCredentials,
+    AccountLocked,
+    AccountInactive,
+    SetupRequired,
+    SetupAlreadyComplete,
+    WeakPassword,
+    UserNameTaken,
 }
 
 public sealed class BunyanException(BunyanError error, string message) : Exception(message)

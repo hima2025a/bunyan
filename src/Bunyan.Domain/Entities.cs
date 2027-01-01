@@ -23,6 +23,9 @@ public sealed class Company
     public string Name { get; set; } = "";
     public string CountryCode { get; set; } = "";
     public string CurrencyCode { get; set; } = "";
+
+    // شركة واحدة لكل تنصيب: يفرضها trg_company_singleton بعد إتمام التجهيز الأول،
+    // ويرفضها SetupService قبل ذلك. لا عمود إضافي هنا.
 }
 
 public sealed class Project : Entity
@@ -52,6 +55,10 @@ public sealed class Document : Entity
     public string RequestHash { get; set; } = "";
     public string? CancelReason { get; set; }
     public DateTime? CancelledAtUtc { get; set; }
+    /// <summary>من رحّل المستند. NULL فقط لمستندات ما قبل المرحلة الأولى.</summary>
+    public Guid? CreatedByUserId { get; set; }
+    /// <summary>من ألغى المستند. يُملأ في مسار الإلغاء المعتمد فقط.</summary>
+    public Guid? CancelledByUserId { get; set; }
     public Guid? ProjectId { get; set; }
 }
 

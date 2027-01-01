@@ -1,0 +1,29 @@
+using Bunyan.Infrastructure;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace Bunyan.Migrations.Sqlite.Migrations
+{
+    /// <summary>
+    /// إعادة تركيب الحمايات بعد إضافة جداول المرحلة الأولى.
+    /// الجديد هنا: trg_company_singleton (شركة واحدة لكل تنصيب).
+    /// الـSQL مصدره DatabaseGuards نفسه، والتشغيل آمن التكرار.
+    /// </summary>
+    [DbContext(typeof(BunyanDbContext))]
+    [Migration("20270101140000_Phase1_Guards")]
+    public partial class Phase1_Guards : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            foreach (var sql in Bunyan.Infrastructure.DatabaseGuards.Sqlite)
+                migrationBuilder.Sql(sql);
+        }
+
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql("DROP TRIGGER IF EXISTS \"trg_company_singleton\"");
+        }
+    }
+}
