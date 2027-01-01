@@ -328,6 +328,18 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('backup-create').click();
   await expect(page.getByTestId('backup-message')).toContainText('تم إنشاء نسخة');
 
+  // 6.15) مرفقات المستند: رفع ملف ثم حذفه
+  await page.getByTestId('nav-certificates').click();
+  await page.getByTestId('certificate-attachments-2027-1').click();
+  await expect(page.getByTestId('attachments-folder')).toContainText('BUNYAN Attachments');
+  await expect(page.getByTestId('attachments-empty')).toBeVisible();
+  await page.getByTestId('attachment-input').setInputFiles({
+    name: 'عقد.pdf', mimeType: 'application/pdf', buffer: Buffer.from('contract-bytes'),
+  });
+  await expect(page.getByTestId('attachments-table')).toContainText('عقد.pdf');
+  await page.getByTestId('attachment-delete-عقد.pdf').click();
+  await expect(page.getByTestId('attachments-empty')).toBeVisible();
+
   // 6.2) إلغاء مستخلص مرحّل من الشاشة: قيد عكسي + حالة «ملغى»
   await page.getByTestId('nav-certificates').click();
   const answers = ['خطأ في الكميات', '2027-02-10'];

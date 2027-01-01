@@ -172,6 +172,11 @@ export type Account = { id: string; code: string; name: string; isPostable: bool
 
 export type SaveAccount = { code: string; name: string; isPostable: boolean };
 
+export type AttachmentView = {
+  id: string; entityType: string; entityId: string; fileName: string;
+  contentType: string; byteSize: number; notes: string | null; uploadedAtUtc: string;
+};
+
 export type PaymentAllocationView = {
   id: string; paymentId: string; documentId: string; kind: number;
   reference: string; amount: number; documentTotal: number; documentAllocatedTotal: number;
@@ -317,6 +322,23 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  attachments: (entityType: string, entityId: string) =>
+    request<{ folder: string; files: AttachmentView[] }>(
+      `/api/attachments?entityType=${entityType}&entityId=${entityId}`),
+  uploadAttachment: async (entityType: string, entityId: string, file: File) => {
+    const form = new FormData();
+    form.append('entityType', entityType);
+    form.append('entityId', entityId);
+    form.append('file', file);
+    const response = await fetch('/api/attachments', { method: 'POST', body: form, credentials: 'same-origin' });
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!response.ok) throw new ApiError(body?.error ?? 'Error', body?.message ?? 'تعذّر رفع الملف.', response.status);
+    return body as AttachmentView;
+  },
+  deleteAttachment: (id: string) =>
+    request<{ deleted: boolean }>(`/api/attachments/${id}`, { method: 'DELETE' }),
 
   accounts: () => request<Account[]>('/api/accounts'),
   createAccount: (body: SaveAccount) => request<Account>('/api/accounts', { method: 'POST', body: JSON.stringify(body) }),

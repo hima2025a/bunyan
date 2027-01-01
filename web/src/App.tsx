@@ -7,7 +7,7 @@ import {
   type PayrollRun,
   type LedgerRow, type PayeeBalance, type Payment, type ProjectMovementRow, type RoleSummary,
   type StoreDocument, type StoreItem, type TrialBalanceRow,
-  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView,
+  type Supplier, type UserSummary, type BackupFile, type Party, PARTY_KINDS, type Account, type PartyStatement, type PartyOpeningPreview, type VatReport, type OpenDocument, type PaymentAllocationView, type AttachmentView,
 } from './api';
 
 type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'expenses' | 'equipment' | 'payroll' | 'cheques' | 'report' | 'financial' | 'closing' | 'users' | 'roles' | 'audit' | 'backup' | 'parties' | 'accounts';
@@ -568,6 +568,7 @@ function CertificatesScreen(
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [subcontractors, setSubcontractors] = useState<Party[]>([]);
+  const [attachments, setAttachments] = useState<{ certificateId: string; folder: string; files: AttachmentView[] } | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [form, setForm] = useState({
@@ -616,6 +617,43 @@ function CertificatesScreen(
       });
       setLines([{ description: '', unit: 'م3', quantity: 0, unitPrice: 0 }]);
       await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function showAttachments(certificate: Certificate) {
+    setError('');
+    try {
+      const result = await api.attachments('Certificate', certificate.id);
+      setAttachments({ certificateId: certificate.id, folder: result.folder, files: result.files });
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function reloadAttachments(certificateId: string) {
+    const result = await api.attachments('Certificate', certificateId);
+    setAttachments({ certificateId, folder: result.folder, files: result.files });
+  }
+
+  async function uploadAttachment(file: File | null) {
+    if (!file || !attachments) return;
+    setError('');
+    try {
+      await api.uploadAttachment('Certificate', attachments.certificateId, file);
+      await reloadAttachments(attachments.certificateId);
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  async function deleteAttachment(id: string) {
+    if (!attachments) return;
+    setError('');
+    try {
+      await api.deleteAttachment(id);
+      await reloadAttachments(attachments.certificateId);
     } catch (failure) {
       setError(describe(failure));
     }
@@ -684,6 +722,12 @@ function CertificatesScreen(
                     إلغاء
                   </button>
                 )}
+                <button
+                  data-testid={`certificate-attachments-${certificate.year}-${certificate.number}`}
+                  onClick={() => showAttachments(certificate)}
+                >
+                  مرفقات
+                </button>
                 <button data-testid={`certificate-print-${certificate.year}-${certificate.number}`} onClick={() => window.open(`/print/certificate/${certificate.id}`, '_blank')}>طباعة</button>
               </td>
             </tr>
@@ -691,6 +735,35 @@ function CertificatesScreen(
           {certificates.length === 0 && <tr><td colSpan={11} className="muted">لا مستخلصات بعد.</td></tr>}
         </tbody>
       </table>
+
+      {attachments && (
+        <div className="card">
+          <h3>مرفقات المستند</h3>
+          <p className="muted">مكان الملفات على الجهاز: <code data-testid="attachments-folder">{attachments.folder}</code></p>
+          <input
+            type="file"
+            data-testid="attachment-input"
+            onChange={(e) => { void uploadAttachment(e.target.files?.[0] ?? null); e.target.value = ''; }}
+          />
+          {attachments.files.length === 0 ? (
+            <p className="muted" data-testid="attachments-empty">لا مرفقات على هذا المستند.</p>
+          ) : (
+            <table data-testid="attachments-table">
+              <thead><tr><th>الملف</th><th>الحجم</th><th>تاريخ الرفع</th><th /></tr></thead>
+              <tbody>
+                {attachments.files.map((file) => (
+                  <tr key={file.id} data-testid={`attachment-row-${file.fileName}`}>
+                    <td><a href={`/api/attachments/${file.id}/file`} target="_blank" rel="noreferrer">{file.fileName}</a></td>
+                    <td>{Math.round(file.byteSize / 1024)} ك.ب</td>
+                    <td>{file.uploadedAtUtc.slice(0, 16).replace('T', ' ')}</td>
+                    <td><button data-testid={`attachment-delete-${file.fileName}`} onClick={() => deleteAttachment(file.id)}>حذف</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
       {canManage && (
         <form className="card inline" onSubmit={create} data-testid="certificate-form">
