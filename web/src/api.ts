@@ -76,6 +76,16 @@ export type MovementBalance = {
   total: number; count: number;
 };
 
+export type Payment = {
+  id: string; partyName: string; projectId: string | null; projectCode: string | null;
+  paymentDate: string; amount: number; method: number; reference: string | null; documentId: string;
+};
+
+export type PayeeBalance = {
+  partyName: string; purchases: number; certificatesNet: number; paid: number;
+  outstanding: number; retentionHeld: number;
+};
+
 export type StoreItem = {
   id: string; code: string; name: string; unit: string; quantityOnHand: number; averageCost: number; isActive: boolean;
 };
@@ -194,6 +204,10 @@ export const api = {
   movementBalances: () => request<MovementBalance[]>('/api/movements/balances'),
   createMovement: (body: unknown) =>
     request<FinanceMovement>('/api/movements', { method: 'POST', body: JSON.stringify(body) }),
+
+  payments: () => request<Payment[]>('/api/payments'),
+  paymentBalances: () => request<PayeeBalance[]>('/api/payments/balances'),
+  createPayment: (body: unknown) => request<Payment>('/api/payments', { method: 'POST', body: JSON.stringify(body) }),
 
   storeItems: () => request<StoreItem[]>('/api/store/items'),
   createStoreItem: (body: unknown) => request<StoreItem>('/api/store/items', { method: 'POST', body: JSON.stringify(body) }),

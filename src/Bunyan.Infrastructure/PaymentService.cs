@@ -1,0 +1,154 @@
+using Bunyan.Application;
+using Bunyan.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bunyan.Infrastructure;
+
+/// <summary>
+/// المدفوعات: سداد لمورد أو مقاول من النقدية أو البنك، بقيد دائنون مدين / نقدية أو بنك دائن.
+/// الأرصدة تُجمَّع بالاسم من فواتير المشتريات المُرحَّلة ومستخلصات المقاولين المُرحَّلة مقابل المدفوعات.
+/// </summary>
+public sealed class PaymentService(
+    BunyanDbContext db, IAuthorizer authorizer, IUserContext session, IAuditLog audit,
+    IPostingService posting) : IPaymentService
+{
+    public const string PayableAccountCode = "2110";
+    public const string CashAccountCode = "1110";
+    public const string BankAccountCode = "1120";
+
+    private Guid CompanyId => session.CompanyId
+        ?? throw new BunyanException(BunyanError.NotAuthenticated, "يجب تسجيل الدخول أولًا.");
+
+    public async Task<IReadOnlyList<PaymentView>> ListAsync(string? partyName = null, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var query = from payment in db.Payments.AsNoTracking()
+                    join project in db.Projects.AsNoTracking() on payment.ProjectId equals project.Id into projects
+                    from project in projects.DefaultIfEmpty()
+                    where payment.CompanyId == CompanyId
+                    orderby payment.PaymentDate descending
+                    select new { payment, project };
+
+        if (!string.IsNullOrWhiteSpace(partyName))
+            query = query.Where(x => x.payment.PartyName == partyName);
+
+        return (await query.ToListAsync(ct)).Select(x => new PaymentView(
+            x.payment.Id, x.payment.PartyName, x.payment.ProjectId, x.project?.Code, x.payment.PaymentDate,
+            x.payment.Amount, x.payment.Method, x.payment.Reference, x.payment.DocumentId)).ToList();
+    }
+
+    public async Task<PaymentView> CreateAsync(CreatePaymentRequest request, Guid operationId, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.PostDocuments);
+
+        var problems = PaymentRules.Check(request.PartyName, request.Amount, request.PaymentDate);
+        if (problems.Count > 0)
+            throw new BunyanException(BunyanError.InvalidRequest, string.Join(" ", problems));
+
+        if (request.ProjectId is { } projectId)
+        {
+            var project = await db.Projects.AsNoTracking()
+                .SingleOrDefaultAsync(p => p.CompanyId == CompanyId && p.Id == projectId, ct)
+                ?? throw new BunyanException(BunyanError.NotFound, "المشروع غير موجود.");
+            if (project.Status == ProjectStatus.Closed)
+                throw new BunyanException(BunyanError.ProjectClosed, "المشروع مغلق، لا تُسجَّل عليه مدفوعات.");
+        }
+
+        var accounts = await EnsureAccountsAsync(ct);
+        var credit = request.Method == PaymentMethod.Cash ? accounts.Cash : accounts.Bank;
+        var lines = new List<JournalLine>
+        {
+            new() { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = request.ProjectId, Debit = request.Amount },
+            new() { CompanyId = CompanyId, AccountId = credit, ProjectId = request.ProjectId, Credit = request.Amount },
+        };
+
+        var document = await posting.PostAsync(new PostingRequest(
+            CompanyId, request.Method == PaymentMethod.Cash ? "PAYCASH" : "PAYBANK",
+            request.PaymentDate, operationId, request.ProjectId, lines), ct);
+
+        var payment = new Payment
+        {
+            CompanyId = CompanyId,
+            PartyName = request.PartyName.Trim(),
+            ProjectId = request.ProjectId,
+            PaymentDate = request.PaymentDate,
+            Amount = request.Amount,
+            Method = request.Method,
+            Reference = request.Reference,
+            Notes = request.Notes,
+            DocumentId = document.Id,
+            CreatedByUserId = session.UserId,
+        };
+
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync(ct);
+
+        await audit.RecordAsync(new AuditEvent(AuditAction.PaymentCreated, "Payment", payment.Id,
+            $"{payment.PartyName} بمبلغ {payment.Amount} ({payment.Method})"), ct);
+
+        return new PaymentView(payment.Id, payment.PartyName, payment.ProjectId, null, payment.PaymentDate,
+            payment.Amount, payment.Method, payment.Reference, payment.DocumentId);
+    }
+
+    public async Task<IReadOnlyList<PayeeBalanceView>> BalancesAsync(CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var purchases = await (from invoice in db.PurchaseInvoices.AsNoTracking()
+                               join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
+                               where invoice.CompanyId == CompanyId && invoice.Status == PurchaseStatus.Posted
+                               select new { supplier.Name, invoice.Total })
+            .ToListAsync(ct);
+
+        var certificates = await db.Certificates.AsNoTracking()
+            .Where(c => c.CompanyId == CompanyId && c.Status == CertificateStatus.Posted && c.Kind != CertificateKind.Client)
+            .Select(c => new { c.PayeeName, c.NetValue, c.RetentionValue })
+            .ToListAsync(ct);
+
+        var payments = await db.Payments.AsNoTracking()
+            .Where(p => p.CompanyId == CompanyId)
+            .Select(p => new { p.PartyName, p.Amount })
+            .ToListAsync(ct);
+
+        var names = purchases.Select(p => p.Name)
+            .Concat(certificates.Select(c => c.PayeeName))
+            .Concat(payments.Select(p => p.PartyName))
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct()
+            .OrderBy(n => n);
+
+        return names.Select(name =>
+        {
+            var bought = purchases.Where(p => p.Name == name).Sum(p => p.Total);
+            var certified = certificates.Where(c => c.PayeeName == name).Sum(c => c.NetValue);
+            var retention = certificates.Where(c => c.PayeeName == name).Sum(c => c.RetentionValue);
+            var paid = payments.Where(p => p.PartyName == name).Sum(p => p.Amount);
+            return new PayeeBalanceView(name, bought, certified, paid, bought + certified - paid, retention);
+        }).ToList();
+    }
+
+    private async Task<(Guid Payable, Guid Cash, Guid Bank)> EnsureAccountsAsync(CancellationToken ct)
+    {
+        var codes = new[] { PayableAccountCode, CashAccountCode, BankAccountCode };
+        var existing = await db.Accounts
+            .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
+            .ToDictionaryAsync(a => a.Code, a => a.Id, ct);
+
+        foreach (var (code, name) in new[]
+                 {
+                     (PayableAccountCode, "دائنون"), (CashAccountCode, "نقدية"), (BankAccountCode, "بنك"),
+                 })
+        {
+            if (!existing.ContainsKey(code))
+            {
+                var account = new Account { CompanyId = CompanyId, Code = code, Name = name };
+                db.Accounts.Add(account);
+                await db.SaveChangesAsync(ct);
+                existing[code] = account.Id;
+            }
+        }
+
+        return (existing[PayableAccountCode], existing[CashAccountCode], existing[BankAccountCode]);
+    }
+}

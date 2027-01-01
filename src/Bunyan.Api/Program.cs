@@ -30,6 +30,7 @@ builder.Services.AddScoped<IFinanceMovementService, FinanceMovementService>();
 builder.Services.AddScoped<IProjectReportService, ProjectReportService>();
 builder.Services.AddScoped<IPurchaseService, PurchaseService>();
 builder.Services.AddScoped<IStoreService, StoreService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IPostingService, PostingService>();
 builder.Services.AddScoped<ICancellationService, CancellationService>();
 builder.Services.AddDataProtection();
@@ -258,6 +259,16 @@ app.MapPost("/api/store/documents", (CreateStoreDocumentRequest request, IStoreS
 
 app.MapPost("/api/store/documents/{id:guid}/post", (Guid id, Guid? operationId, IStoreService stores, CancellationToken ct) =>
     Guard(async () => Results.Ok(await stores.PostAsync(id, operationId ?? Guid.CreateVersion7(), ct))));
+
+// ---------- المدفوعات وأرصدة الجهات ----------
+app.MapGet("/api/payments", (string? partyName, IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.ListAsync(partyName, ct))));
+
+app.MapGet("/api/payments/balances", (IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.BalancesAsync(ct))));
+
+app.MapPost("/api/payments", (CreatePaymentRequest request, Guid? operationId, IPaymentService payments, CancellationToken ct) =>
+    Guard(async () => Results.Ok(await payments.CreateAsync(request, operationId ?? Guid.CreateVersion7(), ct))));
 
 app.MapGet("/api/health", () => Results.Ok(new { ok = true, provider = status.Provider.ToString(), migrations = status.AppliedMigrations }));
 

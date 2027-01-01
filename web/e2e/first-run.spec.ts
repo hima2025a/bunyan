@@ -134,6 +134,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('store-documents-table')).not.toContainText('مسودة');
   await expect(page.getByTestId('item-IT-1')).toContainText('60');
 
+  // 3.11) المدفوعات: سداد جزء من رصيد مورد الحديد
+  await page.getByTestId('nav-payments').click();
+  await page.getByTestId('payment-party').fill('مورد الحديد');
+  await page.getByTestId('payment-amount').fill('5000');
+  await page.getByTestId('payment-reference').fill('REF-1');
+  await page.getByTestId('payment-create').click();
+
+  await expect(page.getByTestId('payments-table')).toContainText('مورد الحديد');
+  await expect(page.getByTestId('balance-مورد الحديد')).toContainText('٥٬٠٠٠');
+
   // 4) المستخدمون: إنشاء مستخدم بدور مطّلع
   await page.getByTestId('nav-users').click();
   await page.getByTestId('user-username').fill(viewer.user);

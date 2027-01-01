@@ -3,10 +3,11 @@ import {
   api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, MOVEMENT_NAMES, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
   type MovementBalance, type Permission, type Project, type ProjectProfit, type PurchaseInvoice,
-  type RoleSummary, type StoreDocument, type StoreItem, type Supplier, type UserSummary,
+  type PayeeBalance, type Payment, type RoleSummary, type StoreDocument, type StoreItem,
+  type Supplier, type UserSummary,
 } from './api';
 
-type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'report' | 'users' | 'roles' | 'audit';
+type Screen = 'projects' | 'certificates' | 'movements' | 'purchases' | 'stores' | 'payments' | 'report' | 'users' | 'roles' | 'audit';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -157,6 +158,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'movements', label: 'الدفعات والمحتجزات', permission: P.ViewAccounting },
     { id: 'purchases', label: 'المشتريات', permission: P.ViewAccounting },
     { id: 'stores', label: 'المخازن', permission: P.ViewAccounting },
+    { id: 'payments', label: 'المدفوعات والأرصدة', permission: P.ViewAccounting },
     { id: 'report', label: 'تكلفة المشروع', permission: P.ViewAccounting },
     { id: 'users', label: 'المستخدمون', permission: P.ManageUsers },
     { id: 'roles', label: 'الأدوار والصلاحيات', permission: P.ManageUsers },
@@ -198,6 +200,7 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'movements' && <MovementsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'purchases' && <PurchasesScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
         {screen === 'stores' && <StoresScreen canManage={can(P.ManageMasterData)} canPost={can(P.PostDocuments)} />}
+        {screen === 'payments' && <PaymentsScreen canPost={can(P.PostDocuments)} />}
         {screen === 'report' && <ProjectReportScreen />}
         {screen === 'users' && <UsersScreen />}
         {screen === 'roles' && <RolesScreen />}
@@ -1104,6 +1107,120 @@ function StoresScreen({ canManage, canPost }: { canManage: boolean; canPost: boo
             <button type="submit" data-testid="store-create">تسجيل الحركة</button>
           </form>
         </>
+      )}
+    </section>
+  );
+}
+
+function PaymentsScreen({ canPost }: { canPost: boolean }) {
+  const [payments, setPayments] = useState<Payment[]>([]);
+  const [balances, setBalances] = useState<PayeeBalance[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState('');
+  const [form, setForm] = useState({
+    partyName: '', projectId: '', paymentDate: '2027-01-25', amount: '', method: '1', reference: '',
+  });
+
+  const load = useCallback(async () => {
+    try {
+      const [nextPayments, nextBalances, nextProjects] = await Promise.all([
+        api.payments(), api.paymentBalances(), api.projects(),
+      ]);
+      setPayments(nextPayments);
+      setBalances(nextBalances);
+      setProjects(nextProjects);
+      setForm((current) => ({ ...current, projectId: current.projectId || (nextProjects[0]?.id ?? '') }));
+      setError('');
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    try {
+      await api.createPayment({
+        partyName: form.partyName,
+        projectId: form.projectId || null,
+        paymentDate: form.paymentDate,
+        amount: toMinor(form.amount),
+        method: Number(form.method),
+        reference: form.reference || null,
+        notes: null,
+      });
+      setForm({ ...form, partyName: '', amount: '', reference: '' });
+      await load();
+    } catch (failure) {
+      setError(describe(failure));
+    }
+  }
+
+  return (
+    <section>
+      <h2>المدفوعات وأرصدة الموردين والمقاولين</h2>
+      <p className="muted">الرصيد = ما استحق من مشتريات ومستخلصات − ما دُفع. السداد يُقيَّد دائنون مدين / نقدية أو بنك دائن.</p>
+      {error && <p className="error" data-testid="payments-error">{error}</p>}
+
+      <table data-testid="balances-table-payments">
+        <thead><tr><th>الجهة</th><th>مشتريات</th><th>مستخلصات</th><th>مدفوع</th><th>الباقي</th><th>محتجز</th></tr></thead>
+        <tbody>
+          {balances.map((balance) => (
+            <tr key={balance.partyName} data-testid={`balance-${balance.partyName}`}>
+              <td>{balance.partyName}</td>
+              <td>{money(balance.purchases)}</td>
+              <td>{money(balance.certificatesNet)}</td>
+              <td>{money(balance.paid)}</td>
+              <td>{money(balance.outstanding)}</td>
+              <td>{money(balance.retentionHeld)}</td>
+            </tr>
+          ))}
+          {balances.length === 0 && <tr><td colSpan={6} className="muted">لا أرصدة بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      <h3>المدفوعات</h3>
+      <table data-testid="payments-table">
+        <thead><tr><th>التاريخ</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th><th>مرجع</th></tr></thead>
+        <tbody>
+          {payments.map((payment) => (
+            <tr key={payment.id}>
+              <td>{payment.paymentDate}</td>
+              <td>{payment.partyName}</td>
+              <td>{money(payment.amount)}</td>
+              <td>{payment.method === 0 ? 'نقدية' : 'بنك'}</td>
+              <td>{payment.reference ?? '—'}</td>
+            </tr>
+          ))}
+          {payments.length === 0 && <tr><td colSpan={5} className="muted">لا مدفوعات بعد.</td></tr>}
+        </tbody>
+      </table>
+
+      {canPost && (
+        <form className="card inline" onSubmit={create} data-testid="payment-form">
+          <h3>سداد جديد</h3>
+          <div className="row">
+            <label>الجهة<input data-testid="payment-party" value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} required /></label>
+            <label>المشروع
+              <select data-testid="payment-project" value={form.projectId} onChange={(e) => setForm({ ...form, projectId: e.target.value })}>
+                <option value="">بدون مشروع</option>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.code} — {project.name}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="row">
+            <label>المبلغ<input data-testid="payment-amount" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></label>
+            <label>الطريقة
+              <select data-testid="payment-method" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
+                <option value="1">بنك</option>
+                <option value="0">نقدية</option>
+              </select>
+            </label>
+          </div>
+          <label>مرجع<input data-testid="payment-reference" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></label>
+          <button type="submit" data-testid="payment-create">تسجيل السداد</button>
+        </form>
       )}
     </section>
   );
