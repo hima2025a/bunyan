@@ -43,9 +43,15 @@ public sealed class Document : Entity
     public string DocType { get; set; } = "";
     public int Year { get; set; }
     public long Number { get; set; }
-    public DateTime DocDateUtc { get; set; }
+    /// <summary>التاريخ المحاسبي (يوم تقويمي، بلا منطقة زمنية).</summary>
+    public DateOnly DocDate { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
     public DocumentStatus Status { get; set; }
     public Guid OperationId { get; set; }
+    /// <summary>بصمة محتوى الطلب، لرفض إعادة استخدام OperationId ببيانات مختلفة.</summary>
+    public string RequestHash { get; set; } = "";
+    public string? CancelReason { get; set; }
+    public DateTime? CancelledAtUtc { get; set; }
     public Guid? ProjectId { get; set; }
 }
 
@@ -62,6 +68,9 @@ public sealed class JournalEntry : Entity
     public Guid DocumentId { get; set; }
     public string EntryPurpose { get; set; } = "Post";
     public Guid? ReversesEntryId { get; set; }
+    public DateOnly EntryDate { get; set; }
+    /// <summary>يصبح true بعد إضافة كل السطور، ثم يُقفل القيد.</summary>
+    public bool IsSealed { get; set; }
     public List<JournalLine> Lines { get; set; } = [];
 }
 
@@ -72,4 +81,11 @@ public sealed class JournalLine : Entity
     public Guid? ProjectId { get; set; }
     public long Debit { get; set; }
     public long Credit { get; set; }
+}
+
+public sealed class FiscalPeriod : Entity
+{
+    public int Year { get; set; }
+    public int Month { get; set; }
+    public bool IsClosed { get; set; }
 }

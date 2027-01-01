@@ -5,10 +5,10 @@ namespace Bunyan.Application;
 public sealed record PostingRequest(
     Guid CompanyId,
     string DocType,
-    DateTime DocDateUtc,
+    DateOnly DocDate,
     Guid OperationId,
     Guid? ProjectId,
-    IReadOnlyCollection<JournalLine> Lines);
+    IReadOnlyList<JournalLine> Lines);
 
 public interface IPostingService
 {

@@ -38,8 +38,7 @@ public sealed class TestDb : IAsyncDisposable
         }
 
         await using var db = t.NewContext();
-        await db.Database.EnsureCreatedAsync();
-        await DatabaseGuards.InstallAsync(db);
+        await DatabaseInitializer.InitializeAsync(db);
         await t.SeedAsync(db);
         return t;
     }
@@ -54,14 +53,17 @@ public sealed class TestDb : IAsyncDisposable
         db.AddRange(
             new Currency { Code = "EGP", MinorUnits = 2 },
             new Currency { Code = "KWD", MinorUnits = 3 },
-            a, b, cash, revenue, projectB);
+            a, b, cash, revenue, projectB,
+            new FiscalPeriod { CompanyId = a.Id, Year = 2026, Month = 12, IsClosed = true },
+            new FiscalPeriod { CompanyId = a.Id, Year = 2027, Month = 1 },
+            new FiscalPeriod { CompanyId = a.Id, Year = 2027, Month = 2 });
         await db.SaveChangesAsync();
         (CompanyA, CompanyB, CashA, RevenueA, ProjectB) = (a.Id, b.Id, cash.Id, revenue.Id, projectB.Id);
     }
 
     public PostingRequest Request(long amount = 10_000, Guid? operationId = null, Guid? projectId = null,
         Guid? creditAccount = null) => new(
-        CompanyA, "REC", new DateTime(2027, 1, 1, 10, 30, 0, DateTimeKind.Utc),
+        CompanyA, "REC", new DateOnly(2027, 1, 5),
         operationId ?? Guid.CreateVersion7(), projectId,
         [
             new JournalLine { AccountId = CashA, Debit = amount },
@@ -72,6 +74,14 @@ public sealed class TestDb : IAsyncDisposable
     {
         await using var db = NewContext();
         return await new PostingService(db).PostAsync(request);
+    }
+
+    public async Task<Document> CancelAsync(Guid documentId, DateOnly? date = null,
+        string reason = "خطأ إدخال", Guid? company = null)
+    {
+        await using var db = NewContext();
+        return await new CancellationService(db).CancelAsync(new CancellationRequest(
+            company ?? CompanyA, documentId, date ?? new DateOnly(2027, 2, 1), reason));
     }
 
     public async ValueTask DisposeAsync()

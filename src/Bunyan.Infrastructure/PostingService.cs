@@ -1,57 +1,127 @@
+using System.Security.Cryptography;
+using System.Text;
 using Bunyan.Application;
 using Bunyan.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bunyan.Infrastructure;
 
+/// <summary>استخدم DbContext جديدًا لكل عملية.</summary>
 public sealed class PostingService(BunyanDbContext db) : IPostingService
 {
     public async Task<Document> PostAsync(PostingRequest request, CancellationToken ct = default)
     {
-        JournalRules.EnsureBalanced(request.Lines);
+        Validate(request);
+        var hash = Hash(request);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-
-        var year = request.DocDateUtc.Year;
-        var document = new Document
+        try
         {
-            CompanyId = request.CompanyId,
-            DocType = request.DocType,
-            Year = year,
-            Number = await NextNumberAsync(request.CompanyId, request.DocType, year, ct),
-            DocDateUtc = request.DocDateUtc,
-            Status = DocumentStatus.Posted,
-            OperationId = request.OperationId,
-            ProjectId = request.ProjectId,
-        };
-        db.Documents.Add(document);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        var entry = new JournalEntry { CompanyId = request.CompanyId, DocumentId = document.Id };
-        foreach (var line in request.Lines)
-        {
-            entry.Lines.Add(new JournalLine
+            if (await FindAsync(request, ct) is { } existing)
+                return SameOrThrow(existing, hash);
+
+            await db.EnsurePeriodOpenAsync(request.CompanyId, request.DocDate, ct);
+            await EnsureAccountsAsync(request, ct);
+
+            var document = new Document
+            {
+                CompanyId = request.CompanyId,
+                DocType = request.DocType,
+                Year = request.DocDate.Year,
+                Number = await NextNumberAsync(request, ct),
+                DocDate = request.DocDate,
+                CreatedAtUtc = DateTime.UtcNow,
+                Status = DocumentStatus.Posted,
+                OperationId = request.OperationId,
+                RequestHash = hash,
+                ProjectId = request.ProjectId,
+            };
+            db.Documents.Add(document);
+
+            var entry = new JournalEntry
+            {
+                CompanyId = request.CompanyId,
+                DocumentId = document.Id,
+                EntryDate = request.DocDate,
+            };
+            entry.Lines.AddRange(request.Lines.Select(l => new JournalLine
             {
                 CompanyId = request.CompanyId,
                 EntryId = entry.Id,
-                AccountId = line.AccountId,
-                ProjectId = line.ProjectId,
-                Debit = line.Debit,
-                Credit = line.Credit,
-            });
-        }
-        db.JournalEntries.Add(entry);
+                AccountId = l.AccountId,
+                ProjectId = l.ProjectId ?? request.ProjectId,
+                Debit = l.Debit,
+                Credit = l.Credit,
+            }));
+            db.JournalEntries.Add(entry);
+            await db.SaveChangesAsync(ct);
 
-        await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-        return document;
+            entry.IsSealed = true;
+            await db.SaveChangesAsync(ct);
+
+            await tx.CommitAsync(ct);
+            return document;
+        }
+        catch (DbUpdateException)
+        {
+            // طلب متزامن بنفس OperationId سبقنا: المعاملة أُلغيت والرقم لم يُستهلك.
+            db.ChangeTracker.Clear();
+            if (await FindAsync(request, ct) is { } winner)
+                return SameOrThrow(winner, hash);
+            throw;
+        }
     }
 
-    // جملة واحدة ذرية تعمل على SQLite وPostgreSQL.
-    private async Task<long> NextNumberAsync(Guid companyId, string docType, int year, CancellationToken ct)
+    private static void Validate(PostingRequest request)
     {
+        if (request.OperationId == Guid.Empty || string.IsNullOrWhiteSpace(request.DocType))
+            throw new BunyanException(BunyanError.InvalidRequest, "OperationId ونوع المستند مطلوبان.");
+
+        JournalRules.EnsureBalanced(request.Lines);
+
+        if (request.Lines.Any(l => l.CompanyId != Guid.Empty && l.CompanyId != request.CompanyId))
+            throw new BunyanException(BunyanError.CompanyMismatch, "سطر يتبع شركة أخرى.");
+
+        if (request.ProjectId is { } project && request.Lines.Any(l => l.ProjectId is { } p && p != project))
+            throw new BunyanException(BunyanError.ProjectMismatch, "مشروع السطر يختلف عن مشروع المستند.");
+    }
+
+    private static string Hash(PostingRequest r)
+    {
+        var lines = r.Lines
+            .Select(l => $"{l.AccountId}:{l.ProjectId ?? r.ProjectId}:{l.Debit}:{l.Credit}")
+            .Order(StringComparer.Ordinal);
+        var text = $"{r.CompanyId}|{r.DocType}|{r.DocDate:yyyy-MM-dd}|{r.ProjectId}|{string.Join(';', lines)}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
+
+    private Task<Document?> FindAsync(PostingRequest r, CancellationToken ct) =>
+        db.Documents.SingleOrDefaultAsync(
+            d => d.CompanyId == r.CompanyId && d.OperationId == r.OperationId, ct);
+
+    private static Document SameOrThrow(Document existing, string hash) =>
+        existing.RequestHash == hash
+            ? existing
+            : throw new BunyanException(BunyanError.DuplicateOperation,
+                "OperationId مستخدم لعملية ببيانات مختلفة.");
+
+    private async Task EnsureAccountsAsync(PostingRequest r, CancellationToken ct)
+    {
+        var ids = r.Lines.Select(l => l.AccountId).Distinct().ToList();
+        var postable = await db.Accounts.CountAsync(
+            a => a.CompanyId == r.CompanyId && a.IsPostable && ids.Contains(a.Id), ct);
+        if (postable != ids.Count)
+            throw new BunyanException(BunyanError.AccountNotPostable, "حساب غير موجود أو لا يقبل الترحيل.");
+    }
+
+    // جملة واحدة ذرية تعمل على SQLite وPostgreSQL، وتُلغى مع المعاملة.
+    private async Task<long> NextNumberAsync(PostingRequest r, CancellationToken ct)
+    {
+        var year = r.DocDate.Year;
         var numbers = await db.Database.SqlQuery<long>($"""
             INSERT INTO "DocumentSequences" ("CompanyId", "DocType", "Year", "LastNumber")
-            VALUES ({companyId}, {docType}, {year}, 1)
+            VALUES ({r.CompanyId}, {r.DocType}, {year}, 1)
             ON CONFLICT ("CompanyId", "DocType", "Year")
             DO UPDATE SET "LastNumber" = "DocumentSequences"."LastNumber" + 1
             RETURNING "LastNumber" AS "Value"

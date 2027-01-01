@@ -18,6 +18,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
     public DbSet<JournalEntry> JournalEntries => Set<JournalEntry>();
     public DbSet<JournalLine> JournalLines => Set<JournalLine>();
+    public DbSet<FiscalPeriod> FiscalPeriods => Set<FiscalPeriod>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
         builder.Properties<DateTime>().HaveConversion<UtcConverter>();
@@ -48,6 +49,13 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
                 .HasPrincipalKey(x => new { x.CompanyId, x.Id });
             e.HasIndex(x => new { x.CompanyId, x.DocType, x.Year, x.Number }).IsUnique();
             e.HasIndex(x => new { x.CompanyId, x.OperationId }).IsUnique();
+        });
+
+        model.Entity<FiscalPeriod>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => new { x.CompanyId, x.Year, x.Month }).IsUnique();
+            e.ToTable(t => t.HasCheckConstraint("CK_FiscalPeriods_Month", "\"Month\" BETWEEN 1 AND 12"));
         });
 
         model.Entity<DocumentSequence>(e =>

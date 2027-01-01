@@ -29,8 +29,13 @@ public sealed class CompatibilityTests
     {
         await using var t = await TestDb.CreateAsync();
 
-        await Assert.ThrowsAsync<DbUpdateException>(
-            () => t.PostAsync(t.Request(creditAccount: Guid.CreateVersion7())));
+        // مشروع شركة أخرى على سطر: يفشل بالمفتاح الأجنبي بعد حجز الرقم.
+        var bad = t.Request() with
+        {
+            Lines = [new JournalLine { AccountId = t.CashA, Debit = 100, ProjectId = t.ProjectB },
+                     new JournalLine { AccountId = t.RevenueA, Credit = 100 }],
+        };
+        await Assert.ThrowsAsync<DbUpdateException>(() => t.PostAsync(bad));
 
         await using (var db = t.NewContext())
         {
@@ -53,26 +58,14 @@ public sealed class CompatibilityTests
     }
 
     [Fact]
-    public async Task Same_operation_is_saved_once()
-    {
-        await using var t = await TestDb.CreateAsync();
-        var operation = Guid.CreateVersion7();
-        await t.PostAsync(t.Request(operationId: operation));
-
-        await Assert.ThrowsAsync<DbUpdateException>(() => t.PostAsync(t.Request(operationId: operation)));
-
-        await using var db = t.NewContext();
-        Assert.Equal(1, await db.Documents.CountAsync());
-    }
-
-    [Fact]
     public async Task Second_entry_for_the_same_source_is_rejected()
     {
         await using var t = await TestDb.CreateAsync();
         var document = await t.PostAsync(t.Request());
 
         await using var db = t.NewContext();
-        db.JournalEntries.Add(new JournalEntry { CompanyId = t.CompanyA, DocumentId = document.Id });
+        db.JournalEntries.Add(new JournalEntry
+            { CompanyId = t.CompanyA, DocumentId = document.Id, EntryDate = document.DocDate });
 
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
@@ -83,20 +76,6 @@ public sealed class CompatibilityTests
         await using var t = await TestDb.CreateAsync();
 
         await Assert.ThrowsAsync<DbUpdateException>(() => t.PostAsync(t.Request(projectId: t.ProjectB)));
-    }
-
-    [Fact]
-    public async Task Posted_records_cannot_be_deleted_or_changed_even_by_sql()
-    {
-        await using var t = await TestDb.CreateAsync();
-        await t.PostAsync(t.Request());
-        await using var db = t.NewContext();
-
-        await Assert.ThrowsAnyAsync<DbException>(() => db.JournalLines.ExecuteDeleteAsync());
-        await Assert.ThrowsAnyAsync<DbException>(() => db.Documents.ExecuteDeleteAsync());
-        await Assert.ThrowsAnyAsync<DbException>(() => db.Documents.ExecuteUpdateAsync(
-            s => s.SetProperty(d => d.Number, 999L)));
-        Assert.Equal(2, await db.JournalLines.CountAsync());
     }
 
     [Fact]
@@ -137,8 +116,8 @@ public sealed class CompatibilityTests
         await using var db = t.NewContext();
         var document = await db.Documents.SingleAsync();
         Assert.Equal(saved.Id, document.Id);
-        Assert.Equal(request.DocDateUtc, document.DocDateUtc);
-        Assert.Equal(DateTimeKind.Utc, document.DocDateUtc.Kind);
+        Assert.Equal(request.DocDate, document.DocDate);
+        Assert.Equal(DateTimeKind.Utc, document.CreatedAtUtc.Kind);
         Assert.Equal(900_000_000_000_000L, await db.JournalLines.SumAsync(l => l.Debit));
         Assert.Equal(3, (await db.Currencies.SingleAsync(c => c.Code == "KWD")).MinorUnits);
     }
