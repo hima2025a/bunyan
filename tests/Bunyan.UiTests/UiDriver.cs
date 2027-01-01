@@ -124,7 +124,7 @@ public sealed class UiDriver : IDisposable
                                    (last is null ? "" : $" آخر خطأ: {last.Message}"));
     }
 
-    public static AutomationElement WaitForElement(Window window, string automationId, int seconds = 30)
+    public AutomationElement WaitForElement(Window window, string automationId, int seconds = 30)
     {
         // قراءة الاسم مرة واحدة قبل الانتظار: النافذة قد تُغلق أثناءه، وقراءة اسم عنصر ميت تُفشل الاختبار برسالة غامضة.
         var title = SafeName(window);
@@ -192,13 +192,13 @@ public sealed class UiDriver : IDisposable
         return text.ToString();
     }
 
-    public static bool ElementExists(Window window, string automationId) =>
+    public bool ElementExists(Window window, string automationId) =>
         window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null;
 
-    public static void Type(Window window, string automationId, string text) =>
+    public void Type(Window window, string automationId, string text) =>
         WaitForElement(window, automationId).AsTextBox().Text = text;
 
-    public static void Click(Window window, string automationId) =>
+    public void Click(Window window, string automationId) =>
         WaitForElement(window, automationId).AsButton().Invoke();
 
     /// <summary>

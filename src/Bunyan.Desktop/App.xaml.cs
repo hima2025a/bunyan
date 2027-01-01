@@ -43,7 +43,7 @@ public partial class App : System.Windows.Application
                 var wizard = new SetupWizardWindow(setup);
                 if (wizard.ShowDialog() != true)
                 {
-                    Exit("إلغاء التجهيز الأول");
+                    ExitApp("إلغاء التجهيز الأول");
                     return;
                 }
 
@@ -102,7 +102,7 @@ public partial class App : System.Windows.Application
         {
             if (!login.SignInSucceeded)
             {
-                Exit("إغلاق شاشة الدخول بلا تسجيل دخول");
+                ExitApp("إغلاق شاشة الدخول بلا تسجيل دخول");
                 return;
             }
 
@@ -139,14 +139,14 @@ public partial class App : System.Windows.Application
             if (window.SignOutRequested)
                 ShowLogin();
             else
-                Exit("إغلاق الشاشة الرئيسية");
+                ExitApp("إغلاق الشاشة الرئيسية");
         };
 
         window.Show();
     }
 
     /// <summary>الخروج الوحيد المسموح: من هنا فقط تُنهى العملية.</summary>
-    private void Exit(string reason)
+    private void ExitApp(string reason)
     {
         UiLog.Write($"إغلاق التطبيق: {reason}");
         Shutdown();
