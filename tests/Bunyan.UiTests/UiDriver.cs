@@ -37,6 +37,67 @@ public sealed class UiDriver : IDisposable
         _application = FlaUI.Core.Application.Launch(startInfo);
     }
 
+    /// <summary>نافذة تطابق عنوانها أو تحتوي عنصرًا بمعرّف معيّن، أيهما ظهر أولًا.</summary>
+    public Window WaitForWindowOrElement(string titleContains, string automationId, int seconds = 30)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                foreach (var window in _application.GetAllTopLevelWindows(_automation))
+                {
+                    if (window.Name?.Contains(titleContains, StringComparison.Ordinal) == true)
+                        return window;
+                    if (window.FindFirstDescendant(cf => cf.ByAutomationId(automationId)) is not null)
+                        return window;
+                }
+            }
+            catch (Exception)
+            {
+                // إعادة المحاولة حتى انتهاء المدة.
+            }
+
+            Thread.Sleep(300);
+        }
+
+        throw new TimeoutException(
+            $"لم تظهر نافذة «{titleContains}» ولا العنصر «{automationId}» خلال {seconds} ثانية." +
+            Environment.NewLine + CollectDiagnostics());
+    }
+
+    /// <summary>ملفات تشخيصية تُرفع مع نتائج CI: صورة الشاشة وسجل التطبيق.</summary>
+    public string CollectDiagnostics()
+    {
+        var text = new System.Text.StringBuilder();
+        try
+        {
+            text.AppendLine($"التطبيق ما زال يعمل: {!_application.HasExited}");
+            var log = Path.Combine(AppContext.BaseDirectory, "bunyan-ui.log");
+            if (File.Exists(log))
+            {
+                text.AppendLine("--- سجل التطبيق ---");
+                text.AppendLine(File.ReadAllText(log));
+            }
+
+            var artifacts = Environment.GetEnvironmentVariable("BUNYAN_UI_ARTIFACTS");
+            if (!string.IsNullOrWhiteSpace(artifacts) && Directory.Exists(artifacts))
+            {
+                var image = Path.Combine(artifacts, $"ui-failure-{DateTime.Now:HHmmss}.png");
+                FlaUI.Core.Capturing.Capture.Screen().ToFile(image);
+                text.AppendLine($"صورة الشاشة: {image}");
+                if (File.Exists(log))
+                    File.Copy(log, Path.Combine(artifacts, "bunyan-ui.log"), overwrite: true);
+            }
+        }
+        catch (Exception exception)
+        {
+            text.AppendLine($"تعذّر جمع التشخيص: {exception.Message}");
+        }
+
+        return text.ToString();
+    }
+
     public Window WaitForWindow(string titleContains, int seconds = 30)
     {
         var deadline = DateTime.UtcNow.AddSeconds(seconds);

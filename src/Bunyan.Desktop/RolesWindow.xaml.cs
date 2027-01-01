@@ -27,6 +27,11 @@ public partial class RolesWindow : Window
         {
             MessageText.Text = failure.Message;
         }
+        catch (Exception exception)
+        {
+            UiLog.Write("فشل تحميل بيانات الشاشة", exception);
+            MessageText.Text = "تعذّر تحميل البيانات: " + exception.Message;
+        }
     }
 
     private Permission SelectedPermissions()

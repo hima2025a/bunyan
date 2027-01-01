@@ -26,6 +26,11 @@ public partial class UsersWindow : Window
         {
             MessageText.Text = failure.Message;
         }
+        catch (Exception exception)
+        {
+            UiLog.Write("فشل تحميل بيانات الشاشة", exception);
+            MessageText.Text = "تعذّر تحميل البيانات: " + exception.Message;
+        }
     }
 
     private UserSummary? Selected => UsersGrid.SelectedItem as UserSummary;

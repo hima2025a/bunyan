@@ -44,23 +44,46 @@ public partial class MainWindow : Window
     private async void OnSignOutClick(object sender, RoutedEventArgs e)
     {
         await _services.GetRequiredService<IAuthenticationService>().SignOutAsync();
+
+        // أي شاشة إدارة ما زالت مفتوحة تُغلق مع الجلسة، فلا تبقى بيانات معروضة بعد الخروج.
+        foreach (Window owned in OwnedWindows)
+            owned.Close();
+
         SignOutRequested = true;
         Close();
     }
 
-    private void OnUsersClick(object sender, RoutedEventArgs e) => Open(new UsersWindow(
-        _services.GetRequiredService<IUserManagementService>()));
+    private void OnUsersClick(object sender, RoutedEventArgs e) =>
+        Open("UsersWindow", () => new UsersWindow(_services.GetRequiredService<IUserManagementService>()));
 
-    private void OnRolesClick(object sender, RoutedEventArgs e) => Open(new RolesWindow(
-        _services.GetRequiredService<IRoleManagementService>()));
+    private void OnRolesClick(object sender, RoutedEventArgs e) =>
+        Open("RolesWindow", () => new RolesWindow(_services.GetRequiredService<IRoleManagementService>()));
 
-    private void OnAuditClick(object sender, RoutedEventArgs e) => Open(new AuditLogWindow(
-        _services.GetRequiredService<IAuditLog>()));
+    private void OnAuditClick(object sender, RoutedEventArgs e) =>
+        Open("AuditLogWindow", () => new AuditLogWindow(_services.GetRequiredService<IAuditLog>()));
 
-    private void Open(Window window)
+    /// <summary>
+    /// يفتح شاشة إدارة. الإنشاء داخل try أيضًا: فشل بناء النافذة أو حلّ خدمة
+    /// لا يجب أن يُسقط التطبيق كله، ويُسجَّل السبب في سجل الواجهة.
+    /// </summary>
+    private void Open(string name, Func<Window> factory)
     {
-        window.Owner = this;
-        window.ShowDialog();
+        try
+        {
+            UiLog.Write($"فتح نافذة {name}");
+            var window = factory();
+            window.Owner = this;
+            // عرض غير حاجب: شاشة إدارة لا يجب أن تجمّد الشاشة الرئيسية،
+            // وتُغلق تلقائيًا مع الشاشة الرئيسية عند الخروج.
+            window.Show();
+            UiLog.Write($"عُرضت نافذة {name}");
+        }
+        catch (Exception exception)
+        {
+            UiLog.Write($"فشل فتح نافذة {name}", exception);
+            MessageBox.Show($"تعذّر فتح الشاشة:{Environment.NewLine}{exception.Message}",
+                "BUNYAN", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private async void OnRefreshClick(object sender, RoutedEventArgs e)

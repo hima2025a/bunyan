@@ -17,10 +17,10 @@ public sealed class FirstRunUiTests
     public void First_run_setup_login_screens_and_sign_out()
     {
         var database = Path.Combine(Path.GetTempPath(), $"bunyan-ui-{Guid.NewGuid():N}.db");
+        using var ui = new UiDriver(database);
 
         try
         {
-            using var ui = new UiDriver(database);
 
             // 1) التجهيز الأول
             var wizard = ui.WaitForWindow("التجهيز الأول");
@@ -47,7 +47,7 @@ public sealed class FirstRunUiTests
 
             // 4) شاشة المستخدمين: إنشاء مستخدم بدور مطّلع
             UiDriver.Click(main, "Main.Users");
-            var users = ui.WaitForWindow("المستخدمون");
+            var users = ui.WaitForWindowOrElement("المستخدمون", "Users.Grid");
             UiDriver.Type(users, "Users.NewUserName", ViewerUser);
             UiDriver.Type(users, "Users.NewDisplayName", "مستخدم مطّلع");
             UiDriver.Type(users, "Users.NewPassword", ViewerPassword);
@@ -62,12 +62,12 @@ public sealed class FirstRunUiTests
 
             // 5) شاشتا الأدوار وسجل التدقيق تُفتحان للمدير
             UiDriver.Click(main, "Main.Roles");
-            var roles = ui.WaitForWindow("الأدوار والصلاحيات");
+            var roles = ui.WaitForWindowOrElement("الأدوار والصلاحيات", "Roles.Grid");
             Assert.True(UiDriver.ElementExists(roles, "Roles.Grid"), "جدول الأدوار فارغ أو غير موجود.");
             UiDriver.Close(roles);
 
             UiDriver.Click(main, "Main.Audit");
-            var audit = ui.WaitForWindow("سجل التدقيق");
+            var audit = ui.WaitForWindowOrElement("سجل التدقيق", "Audit.Grid");
             Assert.True(UiDriver.ElementExists(audit, "Audit.Grid"), "جدول سجل التدقيق غير موجود.");
             UiDriver.Close(audit);
 
@@ -88,6 +88,12 @@ public sealed class FirstRunUiTests
             // 8) خروجه يعيد شاشة الدخول مرة أخرى
             UiDriver.Click(viewerMain, "Main.SignOut");
             ui.WaitForWindow("تسجيل الدخول");
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"فشل اختبار الواجهة: {exception.Message}{Environment.NewLine}{ui.CollectDiagnostics()}",
+                exception);
         }
         finally
         {

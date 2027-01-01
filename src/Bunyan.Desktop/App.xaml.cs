@@ -18,6 +18,8 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        HookCrashLogging();
+        UiLog.Write("بدء التطبيق");
 
         try
         {
@@ -58,6 +60,30 @@ public partial class App : System.Windows.Application
         }
     }
 
+    /// <summary>أي استثناء غير معالج يُكتب في السجل ويُعرض، ولا يختفي التطبيق بصمت.</summary>
+    private void HookCrashLogging()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            UiLog.Write("استثناء غير معالج في الواجهة", args.Exception);
+            MessageBox.Show($"حدث خطأ غير متوقع:{Environment.NewLine}{args.Exception.Message}",
+                "BUNYAN", MessageBoxButton.OK, MessageBoxImage.Error);
+            args.Handled = true;
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+                UiLog.Write("استثناء غير معالج في التطبيق", exception);
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            UiLog.Write("استثناء غير معالج في مهمة", args.Exception);
+            args.SetObserved();
+        };
+    }
+
     /// <summary>
     /// دورة الجلسة: تسجيل دخول ← الشاشة الرئيسية ← خروج يعود إلى تسجيل الدخول.
     /// الشاشة الرئيسية تُغلق عند الخروج، فلا تبقى شاشات محمية مفتوحة بعد انتهاء الجلسة.
@@ -80,9 +106,11 @@ public partial class App : System.Windows.Application
             await using (var db = new BunyanDbContext(options))
                 current = await DatabaseBootstrapper.VerifyAsync(db);
 
+            UiLog.Write("فتح الشاشة الرئيسية");
             var window = new MainWindow(current, services);
             MainWindow = window;
             window.ShowDialog();
+            UiLog.Write("أُغلقت الشاشة الرئيسية");
 
             if (!window.SignOutRequested)
             {
