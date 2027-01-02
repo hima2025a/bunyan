@@ -14,7 +14,8 @@ namespace Bunyan.Infrastructure;
 /// النسخة لا تُعلَن ناجحة قبل فحصها: SQLite تُفحص سلامتها وجداولها، وPostgreSQL يُقرأ فهرس نسختها بـpg_restore.
 /// الاستعادة تفحص الملف أولًا وتأخذ نسخة أمان من الحالة الحالية قبل الاستبدال، على المزوّدين.
 /// </summary>
-public sealed class BackupService(BunyanDbContext db, IUserContext session, IAuthorizer authorizer, IAuditLog audit)
+public sealed class BackupService(
+    BunyanDbContext db, IUserContext session, IAuthorizer authorizer, IAuditLog audit, string? folder = null)
     : IBackupService
 {
     private static readonly string[] RequiredTables = ["Documents", "JournalEntries", "JournalLines", "Users", "Projects"];
@@ -22,7 +23,8 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
     // النسخ لا تتزاحم: عملية واحدة في المرة داخل العملية الواحدة، والاسم لا يُعاد استخدامه أبدًا.
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    public string Folder { get; } = BackupFolder();
+    /// <summary>مجلد النسخ لهذه الخدمة: يُمرَّر صريحًا في الاختبارات فلا يتشارك اختباران متغيّرًا عامًّا.</summary>
+    public string Folder { get; } = folder ?? BackupFolder();
 
     private bool IsPostgres => !db.Database.IsSqlite();
 

@@ -11,11 +11,10 @@ public sealed class BackupPermissionTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"bunyan-bkperm-{Guid.NewGuid():N}");
 
-    public BackupPermissionTests() => Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", _folder);
+
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", null);
         if (Directory.Exists(_folder))
             Directory.Delete(_folder, recursive: true);
     }
@@ -30,7 +29,8 @@ public sealed class BackupPermissionTests : IDisposable
 
         await using var db = t.NewContext();
         var viewer = TestDb.SessionFor(Guid.CreateVersion7(), t.CompanyA, Permission.ViewAccounting, "مطّلع");
-        var service = new BackupService(db, viewer, new Authorizer(viewer), new AuditLogService(db, viewer, new Authorizer(viewer)));
+        var service = new BackupService(db, viewer, new Authorizer(viewer),
+            new AuditLogService(db, viewer, new Authorizer(viewer)), _folder);
 
         var list = await Assert.ThrowsAsync<BunyanException>(() => Task.FromResult(service.List()));
         Assert.Equal(BunyanError.NotAuthorized, list.Error);
@@ -45,7 +45,7 @@ public sealed class BackupPermissionTests : IDisposable
         await using var t = await TestDb.CreateAsync();
 
         await using var db = t.NewContext();
-        var admin = new BackupService(db, t.Session, t.Authorizer, t.Audit(db));
+        var admin = new BackupService(db, t.Session, t.Authorizer, t.Audit(db), _folder);
 
         // لا يُشترط وجود نسخة: المطلوب إثبات أن المدير يمرّ من بوابة الصلاحية.
         var listed = admin.List();

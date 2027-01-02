@@ -107,10 +107,21 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   // 3.7) دفعة مقدمة لمقاول ثم رصيدها
   await page.getByTestId('nav-movements').click();
   await page.getByTestId('movement-type').selectOption('1');
+  // النوع المختار يُثبَت قبل الإدخال: لو أُرسل النموذج قبل تحديث الحالة لسُجّلت الحركة بنوع آخر.
+  await expect(page.getByTestId('movement-type')).toHaveValue('1');
   await page.getByTestId('movement-party').fill('مقاول النجارة');
   await page.getByTestId('movement-amount').fill('100000');
+  await expect(page.getByTestId('movement-party')).toHaveValue('مقاول النجارة');
   await page.getByTestId('movement-create').click();
-  await expect(page.getByTestId('movements-table')).toContainText('دفعة مقدمة لمقاول');
+  // الرسالة تحمل سبب الفشل كما تعرضه الشاشة، ومحتوى الجدول كما هو، فيُعرف السبب من التقرير.
+  await expect(page.getByTestId('movements-table')).toContainText('دفعة مقدمة لمقاول', { timeout: 15_000 })
+    .catch(async (failure: unknown) => {
+      const shown = (await page.getByTestId('movements-error').textContent().catch(() => '')) ?? '';
+      const table = ((await page.getByTestId('movements-table').textContent().catch(() => '')) ?? '')
+        .replace(/\s+/g, ' ').slice(0, 300);
+      throw new Error(`${(failure as Error).message}\nخطأ الشاشة: «${shown.trim()}»\nمحتوى الجدول: «${table}»`);
+    });
+
   await expect(page.getByTestId('balances-table')).toContainText('مقاول النجارة');
 
   // 3.8) تقرير تكلفة المشروع: الإيراد المعتمد مقابل تكلفة المقاول

@@ -12,17 +12,16 @@ public sealed class BackupTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"bunyan-backups-{Guid.NewGuid():N}");
 
-    public BackupTests() => Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", _folder);
+
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("BUNYAN_BACKUP_FOLDER", null);
         if (Directory.Exists(_folder))
             Directory.Delete(_folder, recursive: true);
     }
 
-    private static BackupService Service(TestDb t, BunyanDbContext db) =>
-        new(db, t.Session, t.Authorizer, t.Audit(db));
+    private BackupService Service(TestDb t, BunyanDbContext db) =>
+        new(db, t.Session, t.Authorizer, t.Audit(db), _folder);
 
     private static BunyanDbContext Probe(TestDb t) => t.NewContext();
 
@@ -262,7 +261,7 @@ public sealed class BackupTests : IDisposable
                 .UseSqlite($"Data Source={Path.Combine(folder, "probe.db")}").Options;
             var db = new BunyanDbContext(options);
             return new BackupService(db, session, new Authorizer(session),
-                new AuditLogService(db, session, new Authorizer(session)));
+                new AuditLogService(db, session, new Authorizer(session)), folder);
         }
 
         public BackupVerification Verify(string fileName) => _service.Verify(fileName);

@@ -160,6 +160,7 @@ export type ProjectProfit = {
   projectId: string; projectCode: string; projectName: string; status: number;
   contractValue: number; certifiedRevenue: number; subcontractorCost: number; labourCost: number;
   totalCost: number; grossMargin: number; certifiedCount: number;
+  materialsCost: number; equipmentCost: number; otherCost: number;
   retentionHeldByClient: number; advancesReceivedFromClient: number; advancesPaidToPayees: number;
 };
 

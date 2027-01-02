@@ -8,10 +8,12 @@ namespace Bunyan.Infrastructure;
 /// المرفقات: الملف على القرص في «BUNYAN Attachments» داخل مستندات المستخدم (أو BUNYAN_ATTACHMENTS_FOLDER)،
 /// والسجل في قاعدة البيانات. الاسم على القرص مُشتق من معرّف السجل، فلا تصادم ولا كتابة فوق ملف قائم.
 /// </summary>
-public sealed class AttachmentService(BunyanDbContext db, IUserContext session, IAuthorizer authorizer, IAuditLog audit)
+public sealed class AttachmentService(
+    BunyanDbContext db, IUserContext session, IAuthorizer authorizer, IAuditLog audit, string? folder = null)
     : IAttachmentService
 {
-    public string Folder { get; } = AttachmentsFolder();
+    /// <summary>مجلد المرفقات لهذه الخدمة: يُمرَّر صريحًا في الاختبارات فلا يتشارك اختباران متغيّرًا عامًّا.</summary>
+    public string Folder { get; } = folder ?? AttachmentsFolder();
 
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "لا توجد شركة في الجلسة.");

@@ -956,14 +956,18 @@ function ProjectReportScreen() {
   return (
     <section>
       <h2>تكلفة المشروع مقابل المستخلص</h2>
-      <p className="muted">الإيراد المعتمد من مستخلصات العميل، والتكلفة المعتمدة من مستخلصات المقاولين والعمالة، والهامش بينهما.</p>
+      <p className="muted">
+        الإيراد والتكلفة من القيود المرحّلة على حسابات الإيراد والتكلفة، مجمَّعة بالمشروع:
+        مقاولون، مواد مصروفة من المخزن، عمالة، معدات، ومصروفات. المواد في المخزن ليست تكلفة حتى تُصرف على المشروع.
+      </p>
       {error && <p className="error" data-testid="report-error">{error}</p>}
 
       <table data-testid="report-table">
         <thead>
           <tr>
             <th>المشروع</th><th>قيمة العقد</th><th>إيراد معتمد</th><th>مقاولون</th>
-            <th>عمالة</th><th>إجمالي التكلفة</th><th>الهامش</th><th>محتجز لدى العميل</th><th>مقدمات</th>
+            <th>مواد</th><th>عمالة</th><th>معدات</th><th>مصروفات</th>
+            <th>إجمالي التكلفة</th><th>الهامش</th><th>محتجز لدى العميل</th><th>مقدمات</th>
           </tr>
         </thead>
         <tbody>
@@ -973,14 +977,17 @@ function ProjectReportScreen() {
               <td>{money(row.contractValue)}</td>
               <td>{money(row.certifiedRevenue)}</td>
               <td>{money(row.subcontractorCost)}</td>
+              <td>{money(row.materialsCost)}</td>
               <td>{money(row.labourCost)}</td>
+              <td>{money(row.equipmentCost)}</td>
+              <td>{money(row.otherCost)}</td>
               <td>{money(row.totalCost)}</td>
               <td>{money(row.grossMargin)}</td>
               <td>{money(row.retentionHeldByClient)}</td>
               <td>{money(row.advancesReceivedFromClient)}</td>
             </tr>
           ))}
-          {rows.length === 0 && <tr><td colSpan={9} className="muted">لا مشروعات بعد.</td></tr>}
+          {rows.length === 0 && <tr><td colSpan={12} className="muted">لا مشروعات بعد.</td></tr>}
         </tbody>
       </table>
     </section>

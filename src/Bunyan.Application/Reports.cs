@@ -2,7 +2,10 @@ using Bunyan.Domain;
 
 namespace Bunyan.Application;
 
-/// <summary>صورة ربحية مشروع: ما اعتمدناه للعميل، وما التزمنا به للمقاولين والعمالة، والهامش.</summary>
+/// <summary>
+/// صورة ربحية مشروع. الإيراد والتكلفة يُقرآن من القيود المرحّلة على حسابات ٤ (إيراد) و٥ (تكلفة)
+/// مجمَّعة بالمشروع: ما لم يُقيَّد لا يُحسب، والقيد العكسي يخصم نفسه، فلا تكلفة مرتين.
+/// </summary>
 public sealed record ProjectProfitView(
     Guid ProjectId,
     string ProjectCode,
@@ -17,7 +20,10 @@ public sealed record ProjectProfitView(
     int CertifiedCount,
     long RetentionHeldByClient,
     long AdvancesReceivedFromClient,
-    long AdvancesPaidToPayees);
+    long AdvancesPaidToPayees,
+    long MaterialsCost = 0,
+    long EquipmentCost = 0,
+    long OtherCost = 0);
 
 /// <summary>تقرير المشروع مقابل المستخلص. القراءة تتطلب صلاحية عرض الحسابات.</summary>
 public interface IProjectReportService

@@ -24,7 +24,7 @@ public sealed class PurchaseTests
     }
 
     [Fact]
-    public async Task Purchase_invoice_posts_material_cost_and_supplier_payable()
+    public async Task Purchase_invoice_posts_inventory_and_supplier_payable()
     {
         await using var t = await TestDb.CreateAsync();
         await using var db = t.NewContext();
@@ -49,8 +49,10 @@ public sealed class PurchaseTests
         Assert.Equal(100_000_00L, lines.Sum(l => l.Debit));
         Assert.Equal(lines.Sum(l => l.Debit), lines.Sum(l => l.Credit));
 
-        var material = await db.Accounts.AsNoTracking().SingleAsync(a => a.CompanyId == t.CompanyA && a.Code == "5120");
-        Assert.Equal(100_000_00L, lines.Single(l => l.AccountId == material.Id).Debit);
+        // الفاتورة تُدخل المخزون ١١٤٠ لا التكلفة ٥١٢٠: التكلفة تُعترف عند الصرف على المشروع.
+        var inventory = await db.Accounts.AsNoTracking().SingleAsync(a => a.CompanyId == t.CompanyA && a.Code == "1140");
+        Assert.Equal(100_000_00L, lines.Single(l => l.AccountId == inventory.Id).Debit);
+        Assert.DoesNotContain(lines, l => l.Debit > 0 && l.AccountId != inventory.Id);
         Assert.Contains(await db.AuditEntries.AsNoTracking().ToListAsync(), e => e.Action == AuditAction.PurchasePosted);
     }
 

@@ -13,17 +13,16 @@ public sealed class RetrySafetyTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"bunyan-retry-{Guid.NewGuid():N}");
 
-    public RetrySafetyTests() => Environment.SetEnvironmentVariable("BUNYAN_ATTACHMENTS_FOLDER", _folder);
+
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("BUNYAN_ATTACHMENTS_FOLDER", null);
         if (Directory.Exists(_folder))
             Directory.Delete(_folder, recursive: true);
     }
 
-    private static AttachmentService Attachments(TestDb t, BunyanDbContext db) =>
-        new(db, t.Session, t.Authorizer, t.Audit(db));
+    private AttachmentService Attachments(TestDb t, BunyanDbContext db) =>
+        new(db, t.Session, t.Authorizer, t.Audit(db), _folder);
 
     private static Stream Bytes(string text) => new MemoryStream(Encoding.UTF8.GetBytes(text));
 

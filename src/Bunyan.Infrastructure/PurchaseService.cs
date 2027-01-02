@@ -12,7 +12,15 @@ public sealed class PurchaseService(
     BunyanDbContext db, IAuthorizer authorizer, IUserContext session, IAuditLog audit,
     IPostingService posting) : IPurchaseService
 {
+    /// <summary>حساب المواد القديم: لم تعد الفاتورة تُقيَّد عليه، تُقيَّد على المخزون.</summary>
     public const string MaterialAccountCode = "5120";
+
+    /// <summary>
+    /// فاتورة المشتريات تُدخل المواد إلى المخزون (١١٤٠)، والتكلفة تُعترف عند الصرف على المشروع.
+    /// لو قُيّدت على ٥١٢٠ مباشرة لصارت كل مشترى تكلفةً في يوم الشراء، ولظهرت المادة الواحدة
+    /// تكلفةً مرتين: عند الشراء وعند الصرف.
+    /// </summary>
+    public const string InventoryAccountCode = "1140";
     public const string PayableAccountCode = "2110";
     public const string VatInputAccountCode = "1250";
 
@@ -183,6 +191,7 @@ public sealed class PurchaseService(
         var accounts = await EnsureAccountsAsync(ct);
         var lines = new List<JournalLine>
         {
+            // مدين المخزون لا التكلفة: المواد تُصبح تكلفة مشروع عند صرفها عليه من المخزن.
             new() { CompanyId = CompanyId, AccountId = accounts.Material, ProjectId = invoice.ProjectId, Debit = invoice.Total },
             new() { CompanyId = CompanyId, AccountId = accounts.Payable, ProjectId = invoice.ProjectId, Credit = invoice.Total + invoice.TaxValue },
         };
@@ -218,14 +227,14 @@ public sealed class PurchaseService(
 
     private async Task<(Guid Material, Guid Payable, Guid VatInput)> EnsureAccountsAsync(CancellationToken ct)
     {
-        var codes = new[] { MaterialAccountCode, PayableAccountCode, VatInputAccountCode };
+        var codes = new[] { InventoryAccountCode, PayableAccountCode, VatInputAccountCode };
         var existing = await db.Accounts
             .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
             .ToDictionaryAsync(a => a.Code, a => a.Id, ct);
 
         foreach (var (code, name) in new[]
                  {
-                     (MaterialAccountCode, "مواد ومشتريات"), (PayableAccountCode, "دائنون"),
+                     (InventoryAccountCode, "مخزون مواد"), (PayableAccountCode, "دائنون"),
                      (VatInputAccountCode, "ضريبة مشتريات"),
                  })
         {
@@ -238,6 +247,6 @@ public sealed class PurchaseService(
             }
         }
 
-        return (existing[MaterialAccountCode], existing[PayableAccountCode], existing[VatInputAccountCode]);
+        return (existing[InventoryAccountCode], existing[PayableAccountCode], existing[VatInputAccountCode]);
     }
 }

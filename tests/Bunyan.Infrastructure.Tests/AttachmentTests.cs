@@ -13,17 +13,16 @@ public sealed class AttachmentTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"bunyan-att-{Guid.NewGuid():N}");
 
-    public AttachmentTests() => Environment.SetEnvironmentVariable("BUNYAN_ATTACHMENTS_FOLDER", _folder);
+
 
     public void Dispose()
     {
-        Environment.SetEnvironmentVariable("BUNYAN_ATTACHMENTS_FOLDER", null);
         if (Directory.Exists(_folder))
             Directory.Delete(_folder, recursive: true);
     }
 
-    private static AttachmentService Service(TestDb t, BunyanDbContext db) =>
-        new(db, t.Session, t.Authorizer, t.Audit(db));
+    private static AttachmentService Service(TestDb t, BunyanDbContext db, string folder) =>
+        new(db, t.Session, t.Authorizer, t.Audit(db), folder);
 
     private static Stream Bytes(string text) => new MemoryStream(Encoding.UTF8.GetBytes(text));
 
@@ -47,7 +46,7 @@ public sealed class AttachmentTests : IDisposable
         await using var t = await TestDb.CreateAsync();
         await using var db = t.NewContext();
         var certificateId = await CertificateAsync(t, db);
-        var service = Service(t, db);
+        var service = Service(t, db, _folder);
 
         var uploaded = await service.UploadAsync("Certificate", certificateId, "فاتورة.pdf",
             "application/pdf", Bytes("pdf-bytes"), "صورة الفاتورة");
@@ -71,7 +70,7 @@ public sealed class AttachmentTests : IDisposable
         await using var t = await TestDb.CreateAsync();
         await using var db = t.NewContext();
         var certificateId = await CertificateAsync(t, db);
-        var service = Service(t, db);
+        var service = Service(t, db, _folder);
 
         var badExtension = await Assert.ThrowsAsync<BunyanException>(() =>
             service.UploadAsync("Certificate", certificateId, "script.exe", "application/octet-stream", Bytes("x")));
@@ -85,7 +84,7 @@ public sealed class AttachmentTests : IDisposable
     {
         await using var t = await TestDb.CreateAsync();
         await using var db = t.NewContext();
-        var service = Service(t, db);
+        var service = Service(t, db, _folder);
 
         var failure = await Assert.ThrowsAsync<BunyanException>(() => service.UploadAsync(
             "Certificate", Guid.CreateVersion7(), "عقد.pdf", "application/pdf", Bytes("x")));
@@ -98,7 +97,7 @@ public sealed class AttachmentTests : IDisposable
         await using var t = await TestDb.CreateAsync();
         await using var db = t.NewContext();
         var certificateId = await CertificateAsync(t, db);
-        var service = Service(t, db);
+        var service = Service(t, db, _folder);
 
         var uploaded = await service.UploadAsync("Certificate", certificateId, "عقد.pdf",
             "application/pdf", Bytes("contract"));
