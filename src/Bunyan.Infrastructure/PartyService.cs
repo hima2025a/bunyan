@@ -168,6 +168,83 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
             })
             .ToList();
 
-        return new PartyStatementView(party.Id, party.Kind, party.Code, party.Name, balance, lines, note);
+        // تكوين الموقف: كل حساب على حدة، لأن المحتجز والدفعات المقدمة في حسابات أخرى لا في حساب الطرف.
+        var accounts = await AccountBalancesAsync(party, ct);
+        var net = accounts.Sum(a => a.Balance);
+
+        return new PartyStatementView(party.Id, party.Kind, party.Code, party.Name, balance, lines, note, accounts, net);
+    }
+
+    /// <summary>
+    /// أرصدة حسابات الطرف من مستنداته المرحّلة، بلا خلط بين الحسابات:
+    /// العميل: مدينون ١٢١٠، محتجز ١٢٣٠، دفعات مقدمة ٢١٣٠.
+    /// المقاول: دائنون ٢١١٠، محتجز ٢١٤٠، دفعات مقدمة ١٢٤٠.
+    /// الحركات المالية تُنسب بالاسم النصي لأنها لا تحمل معرّف طرف.
+    /// </summary>
+    private async Task<List<PartyAccountBalance>> AccountBalancesAsync(Party party, CancellationToken ct)
+    {
+        var movements = await db.FinanceMovements.AsNoTracking()
+            .Where(m => m.CompanyId == CompanyId && m.PartyName == party.Name)
+            .Select(m => new { m.Type, m.Amount })
+            .ToListAsync(ct);
+
+        long Movements(MovementType type) => movements.Where(m => m.Type == type).Sum(m => m.Amount);
+
+        var rows = new List<(string Code, long Debit, long Credit)>();
+
+        if (party.Kind == PartyKind.Customer)
+        {
+            var certificates = await (from c in db.Certificates.AsNoTracking()
+                                      join p in db.Projects.AsNoTracking() on c.ProjectId equals p.Id
+                                      where c.CompanyId == CompanyId
+                                            && c.Status == CertificateStatus.Posted
+                                            && c.Kind == CertificateKind.Client
+                                            && (p.CustomerId == party.Id
+                                                || (p.CustomerId == null && p.ClientName == party.Name))
+                                      select new { c.NetValue, c.TaxValue, c.RetentionValue, c.AdvanceValue })
+                .ToListAsync(ct);
+
+            rows.Add(("1210", certificates.Sum(c => c.NetValue + c.TaxValue), 0));
+            rows.Add(("1230", certificates.Sum(c => c.RetentionValue), Movements(MovementType.ClientRetentionReceived)));
+            rows.Add(("2130", certificates.Sum(c => c.AdvanceValue), Movements(MovementType.ClientAdvanceReceived)));
+        }
+        else
+        {
+            var certificates = await db.Certificates.AsNoTracking()
+                .Where(c => c.CompanyId == CompanyId
+                            && c.Status == CertificateStatus.Posted
+                            && c.Kind != CertificateKind.Client
+                            && (c.PayeePartyId == party.Id
+                                || (c.PayeePartyId == null && c.PayeeName == party.Name)))
+                .Select(c => new { c.NetValue, c.TaxValue, c.RetentionValue, c.AdvanceValue })
+                .ToListAsync(ct);
+
+            var paid = await db.Payments.AsNoTracking()
+                .Where(p => p.CompanyId == CompanyId && p.PartyName == party.Name)
+                .SumAsync(p => p.Amount, ct);
+
+            var bought = await (from invoice in db.PurchaseInvoices.AsNoTracking()
+                                join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
+                                where invoice.CompanyId == CompanyId
+                                      && invoice.Status == PurchaseStatus.Posted
+                                      && supplier.Name == party.Name
+                                select invoice.Total + invoice.TaxValue).SumAsync(ct);
+
+            rows.Add(("2110", paid, bought + certificates.Sum(c => c.NetValue + c.TaxValue)));
+            rows.Add(("2140", Movements(MovementType.PayeeRetentionReleased), certificates.Sum(c => c.RetentionValue)));
+            rows.Add(("1240", Movements(MovementType.PayeeAdvancePaid), certificates.Sum(c => c.AdvanceValue)));
+        }
+
+        var codes = rows.Select(r => r.Code).ToArray();
+        var names = await db.Accounts.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && codes.Contains(a.Code))
+            .ToDictionaryAsync(a => a.Code, a => a.Name, ct);
+
+        // الحساب الذي بلا حركة لا يُعرض: الكشف يعرض ما حدث فعلًا.
+        return rows
+            .Where(r => r.Debit != 0 || r.Credit != 0)
+            .Select(r => new PartyAccountBalance(
+                r.Code, names.GetValueOrDefault(r.Code, r.Code), r.Debit, r.Credit, r.Debit - r.Credit))
+            .ToList();
     }
 }

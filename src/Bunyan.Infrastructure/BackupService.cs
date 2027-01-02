@@ -159,20 +159,64 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
             return new BackupVerification(false,
                 $"تعذّر قراءة نسخة pg_dump: {FirstLine(error)}", 0, 0, size, path);
 
-        var tables = Regex.Matches(output, "TABLE DATA\\s+\\S+\\s+\"([^\"]+)\"")
-            .Select(m => m.Groups[1].Value)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tables = ParseDumpTables(output);
 
         if (tables.Count == 0)
-            return new BackupVerification(false, "نسخة pg_dump لا تحمل أي جدول.", 0, 0, size, path);
+            return new BackupVerification(false,
+                "نسخة pg_dump لا تحمل أي جدول بيانات. أول أسطر الفهرس: " + Excerpt(output), 0, 0, size, path);
 
         var missing = RequiredTables.Where(t => !tables.Contains(t)).ToList();
         if (missing.Count > 0)
             return new BackupVerification(false,
-                $"النسخة ليست قاعدة BUNYAN: جداول مفقودة ({string.Join(", ", missing)}).", 0, 0, size, path);
+                $"النسخة ليست قاعدة BUNYAN: جداول مفقودة ({string.Join(", ", missing)}). "
+                + $"الجداول في النسخة: {string.Join(", ", tables.Order(StringComparer.Ordinal))}", 0, 0, size, path);
 
         return new BackupVerification(true,
             $"نسخة pg_dump سليمة: {tables.Count} جدولًا منها Documents وJournalEntries وUsers.", 0, 0, size, path);
+    }
+
+    /// <summary>
+    /// يقرأ أسماء الجداول من فهرس pg_restore -l.
+    /// السطر يأتي بأحد شكلين: `TABLE DATA public Documents owner` أو `TABLE DATA public "Documents" owner`،
+    /// وربما `TABLE DATA "public"."Documents"`. لا يُعتمد على وجود علامات الاقتباس.
+    /// </summary>
+    internal static HashSet<string> ParseDumpTables(string listing)
+    {
+        var tables = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var line in listing.Split('\n'))
+        {
+            var marker = line.IndexOf("TABLE DATA", StringComparison.OrdinalIgnoreCase);
+            if (marker < 0)
+                continue;
+
+            var rest = line[(marker + "TABLE DATA".Length)..].Trim();
+            if (rest.Length == 0)
+                continue;
+
+            var parts = rest.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0)
+                continue;
+
+            // الأول اسم المخطط والثاني اسم الجدول، إلا إذا جاء الاسم مؤهَّلًا بنقطة في الأول.
+            var raw = parts.Length >= 2 && !parts[0].Contains('.') ? parts[1] : parts[0];
+            raw = raw.Replace("\"", "");
+
+            var dot = raw.LastIndexOf('.');
+            var name = dot >= 0 ? raw[(dot + 1)..] : raw;
+
+            if (name.Length > 0)
+                tables.Add(name);
+        }
+
+        return tables;
+    }
+
+    private static string Excerpt(string text)
+    {
+        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Take(5).Select(l => l.Trim());
+        var joined = string.Join(" | ", lines);
+        return joined.Length <= 400 ? joined : joined[..400];
     }
 
     public async Task<BackupVerification> RestoreAsync(string fileName, CancellationToken ct = default)
@@ -311,6 +355,9 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         var connection = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString());
         if (string.IsNullOrWhiteSpace(connection.Host))
             throw new BunyanException(BunyanError.InvalidRequest, "سلسلة اتصال PostgreSQL لا تحمل مضيفًا.");
+        if (string.IsNullOrWhiteSpace(connection.Database))
+            throw new BunyanException(BunyanError.InvalidRequest,
+                "سلسلة اتصال PostgreSQL لا تحمل اسم قاعدة البيانات، فلا يُنسخ مجهول.");
         return connection;
     }
 

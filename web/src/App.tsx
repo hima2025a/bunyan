@@ -2752,6 +2752,26 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
         <div className="card">
           <h3 data-testid="party-statement-title">كشف حساب {statement.code} — {statement.name}</h3>
           <p className="muted">{statement.note}</p>
+          <table data-testid="party-accounts-table">
+            <thead>
+              <tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
+            </thead>
+            <tbody>
+              {statement.accounts.map((account) => (
+                <tr key={account.code} data-testid={`party-account-${account.code}`}>
+                  <td>{account.code} — {account.name}</td>
+                  <td>{money(account.debit)}</td>
+                  <td>{money(account.credit)}</td>
+                  <td>{money(account.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p data-testid="party-statement-net">
+            صافي الموقف: {money(Math.abs(statement.netPosition))}{' '}
+            {statement.netPosition >= 0 ? '(مستحق لنا على الطرف)' : '(مستحق للطرف علينا)'}
+          </p>
+          <h4>حركة الحساب الأساسي</h4>
           <table data-testid="party-statement-table">
             <thead>
               <tr><th>التاريخ</th><th>المستند</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
@@ -2769,7 +2789,7 @@ function PartiesScreen({ canManage }: { canManage: boolean }) {
               ))}
             </tbody>
           </table>
-          <p data-testid="party-statement-balance">الرصيد: {money(statement.closingBalance)} (موجب = مستحق على الطرف، سالب = مستحق له)</p>
+          <p data-testid="party-statement-balance">رصيد الحساب الأساسي: {money(statement.closingBalance)} (موجب = مدين، سالب = دائن)</p>
         </div>
       )}
     </section>

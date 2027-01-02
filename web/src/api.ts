@@ -212,9 +212,14 @@ export type PartyStatementLine = {
   date: string; document: string; reference: string; debit: number; credit: number; balance: number;
 };
 
+export type PartyAccountBalance = {
+  code: string; name: string; debit: number; credit: number; balance: number;
+};
+
 export type PartyStatement = {
   partyId: string; kind: number; code: string; name: string;
   closingBalance: number; lines: PartyStatementLine[]; note: string;
+  accounts: PartyAccountBalance[]; netPosition: number;
 };
 
 export type PostPartyOpening = {

@@ -369,4 +369,38 @@ public sealed class BackupTests : IDisposable
         Assert.False(check.Ok);
         Assert.Contains("pg_dump", check.Message);
     }
+
+    [Fact]
+    public void Dump_listing_is_read_with_or_without_quoted_identifiers()
+    {
+        // الشكل الذي يطبعه pg_restore -l: أسماء غير مقتبسة.
+        const string unquoted = """
+            ;
+            ; Archive created at 2027-01-02 09:00:00 UTC
+            ;
+            215; 1259 16400 TABLE public Documents bunyan
+            216; 0 0 TABLE DATA public Documents bunyan
+            217; 1259 16401 TABLE public JournalEntries bunyan
+            218; 0 0 TABLE DATA public JournalEntries bunyan
+            219; 0 0 TABLE DATA public JournalLines bunyan
+            220; 0 0 TABLE DATA public Users bunyan
+            221; 0 0 TABLE DATA public Projects bunyan
+            """;
+
+        var tables = BackupService.ParseDumpTables(unquoted);
+        Assert.Contains("Documents", tables);
+        Assert.Contains("JournalLines", tables);
+
+        // ولو جاءت مقتبسة أو مؤهَّلة بنقطة، تُقرأ كذلك.
+        const string quoted = """
+            216; 0 0 TABLE DATA public "Documents" bunyan
+            217; 0 0 TABLE DATA "public"."JournalEntries" bunyan
+            """;
+
+        var quotedTables = BackupService.ParseDumpTables(quoted);
+        Assert.Contains("Documents", quotedTables);
+        Assert.Contains("JournalEntries", quotedTables);
+
+        Assert.Empty(BackupService.ParseDumpTables("; لا شيء هنا"));
+    }
 }

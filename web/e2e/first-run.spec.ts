@@ -298,7 +298,14 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('nav-parties').click();
   await page.getByTestId('party-statement-CL-1').click();
   await expect(page.getByTestId('party-statement-table')).toContainText('مستخلص عميل');
-  await expect(page.getByTestId('party-statement-balance')).toContainText('الرصيد');
+  await expect(page.getByTestId('party-statement-balance')).toContainText('رصيد الحساب الأساسي');
+
+  // كشف الطرف يعرض كل حساب على حدة (مدينون، محتجز، دفعات مقدمة) ثم صافي الموقف.
+  await expect(page.getByTestId('party-account-1210')).toContainText('مدينون');
+  // المستخلص: إجمالي ١٠٠٬٠٠٠، محتجز ٥٪ ودفعة مقدمة ١٠٪ وضريبة ١٤٪ ⇒ المدينون ٩٩٬٠٠٠.
+  await expect(page.getByTestId('party-account-1210')).toContainText('٩٩٬٠٠٠');
+  await expect(page.getByTestId('party-account-1230')).toContainText('٥٬٠٠٠');
+  await expect(page.getByTestId('party-statement-net')).toContainText('صافي الموقف');
 
   // 6.07) دليل الحسابات: إضافة حساب جديد يظهر في الدليل
   await page.getByTestId('nav-accounts').click();

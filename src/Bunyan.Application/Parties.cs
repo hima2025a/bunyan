@@ -13,10 +13,22 @@ public sealed record SavePartyRequest(
 public sealed record PartyStatementLine(
     DateOnly Date, string Document, string Reference, long Debit, long Credit, long Balance);
 
-/// <summary>كشف حساب عميل أو مقاول باطن. الرصيد موجب = مستحق للطرف، سالب = مستحق عليه.</summary>
+/// <summary>
+/// رصيد حساب من حسابات الطرف: مدين موجب ودائن سالب، والرصيد = مدين − دائن.
+/// </summary>
+public sealed record PartyAccountBalance(string Code, string Name, long Debit, long Credit, long Balance);
+
+/// <summary>
+/// كشف حساب عميل أو مقاول باطن. <see cref="Accounts"/> تكوين الموقف حسابًا حسابًا
+/// (مدينون/دائنون، المحتجز، الدفعات المقدمة)، و<see cref="NetPosition"/> صافيها بالموجب المدين:
+/// موجب = مستحق لنا على الطرف، سالب = مستحق للطرف علينا.
+/// <see cref="Lines"/> حركة الحساب الأساسي وحدها (١٢١٠ للعميل و٢١١٠ للمقاول)،
+/// و<see cref="ClosingBalance"/> رصيده هو.
+/// </summary>
 public sealed record PartyStatementView(
     Guid PartyId, PartyKind Kind, string Code, string Name,
-    long ClosingBalance, IReadOnlyList<PartyStatementLine> Lines, string Note);
+    long ClosingBalance, IReadOnlyList<PartyStatementLine> Lines, string Note,
+    IReadOnlyList<PartyAccountBalance> Accounts, long NetPosition);
 
 public interface IPartyService
 {
