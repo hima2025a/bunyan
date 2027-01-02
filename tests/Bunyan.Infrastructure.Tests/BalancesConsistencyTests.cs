@@ -239,4 +239,39 @@ public sealed class BalancesConsistencyTests
         // موقف المقاول دائن في مجموعه: نحن المدينون له.
         Assert.True(statement.NetPosition < 0);
     }
+
+    [Fact]
+    public async Task A_party_opening_is_linked_and_shows_in_the_statement()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var parties = new PartyService(db, t.Session, t.Authorizer, t.Audit(db));
+        var customer = await parties.CreateAsync(new SavePartyRequest(
+            PartyKind.Customer, "CL-OP", "عميل افتتاحي", null, null, null));
+
+        // حساب المدينين وحساب الأرصدة الافتتاحية: الرصيد الافتتاحي يحتاجهما موجودين.
+        var receivable = new Account { CompanyId = t.CompanyA, Code = "1210", Name = "مدينون" };
+        var counter = new Account { CompanyId = t.CompanyA, Code = "3100", Name = "أرصدة افتتاحية" };
+        db.Accounts.AddRange(receivable, counter);
+        await db.SaveChangesAsync();
+
+        var openings = new PartyOpeningService(db, t.Session, t.Authorizer, t.Audit(db),
+            new PostingService(db, t.Authorizer, t.Session, t.Audit(db)));
+        await openings.PostAsync(new PostPartyOpeningRequest(
+            customer.Id, 7_500_00L, new DateOnly(2027, 1, 1), counter.Id), Guid.CreateVersion7());
+
+        // السجل محفوظ ومربوط بالطرف وبمستنده المرحّل.
+        var stored = await db.PartyOpenings.AsNoTracking().SingleAsync(o => o.PartyId == customer.Id);
+        Assert.Equal(7_500_00L, stored.Amount);
+        Assert.NotEqual(Guid.Empty, stored.DocumentId);
+
+        var statement = await parties.StatementAsync(customer.Id);
+        var receivableAccount = statement.Accounts.Single(a => a.Code == "1210");
+
+        // الرصيد الافتتاحي داخل حساب المدينين، ومنه في صافي الموقف.
+        Assert.Equal(7_500_00L, receivableAccount.Debit);
+        Assert.Equal(7_500_00L, statement.NetPosition);
+        Assert.Equal(7_500_00L, statement.ClosingBalance);
+    }
 }

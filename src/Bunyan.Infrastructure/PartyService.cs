@@ -120,6 +120,12 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
         var rows = new List<(DateOnly Date, string Document, string Reference, long Debit, long Credit)>();
         string note;
 
+        // الأرصدة الافتتاحية سطور في الكشف: بلا سطر لها يكون الرصيد الجاري ناقصًا.
+        var openings = await db.PartyOpenings.AsNoTracking()
+            .Where(o => o.CompanyId == CompanyId && o.PartyId == partyId)
+            .Select(o => new { o.OpeningDate, o.Amount })
+            .ToListAsync(ct);
+
         if (party.Kind == PartyKind.Customer)
         {
             // الربط أولًا؛ ومستخلصات المشروعات القديمة التي بلا ربط تُطابق بالاسم النصي.
@@ -132,6 +138,7 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                                       select new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue, p.Code })
                 .ToListAsync(ct);
 
+            rows.AddRange(openings.Select(o => (o.OpeningDate, "رصيد افتتاحي", "", o.Amount, 0L)));
             rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص عميل {c.Year}/{c.Number}",
                 c.Code, c.Total, 0L)));
             note = "الكشف يشمل مستخلصات العملاء المرحّلة للمشروعات المرتبطة بهذا العميل، أو التي تحمل اسمه النصي.";
@@ -146,6 +153,7 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                 .Select(c => new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue })
                 .ToListAsync(ct);
 
+            rows.AddRange(openings.Select(o => (o.OpeningDate, "رصيد افتتاحي", "", 0L, o.Amount)));
             rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص مقاول {c.Year}/{c.Number}",
                 "مستخلص", 0L, c.Total)));
 
@@ -190,6 +198,11 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
 
         long Movements(MovementType type) => movements.Where(m => m.Type == type).Sum(m => m.Amount);
 
+        // الأرصدة الافتتاحية: مبلغ محفوظ مربوط بالطرف ومستنده، لا مستخرج من نص.
+        var opening = await db.PartyOpenings.AsNoTracking()
+            .Where(o => o.CompanyId == CompanyId && o.PartyId == party.Id)
+            .SumAsync(o => o.Amount, ct);
+
         var rows = new List<(string Code, long Debit, long Credit)>();
 
         if (party.Kind == PartyKind.Customer)
@@ -204,7 +217,7 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                                       select new { c.NetValue, c.TaxValue, c.RetentionValue, c.AdvanceValue })
                 .ToListAsync(ct);
 
-            rows.Add(("1210", certificates.Sum(c => c.NetValue + c.TaxValue), 0));
+            rows.Add(("1210", opening + certificates.Sum(c => c.NetValue + c.TaxValue), 0));
             rows.Add(("1230", certificates.Sum(c => c.RetentionValue), Movements(MovementType.ClientRetentionReceived)));
             rows.Add(("2130", certificates.Sum(c => c.AdvanceValue), Movements(MovementType.ClientAdvanceReceived)));
         }
@@ -230,7 +243,7 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                                       && supplier.Name == party.Name
                                 select invoice.Total + invoice.TaxValue).SumAsync(ct);
 
-            rows.Add(("2110", paid, bought + certificates.Sum(c => c.NetValue + c.TaxValue)));
+            rows.Add(("2110", paid, opening + bought + certificates.Sum(c => c.NetValue + c.TaxValue)));
             rows.Add(("2140", Movements(MovementType.PayeeRetentionReleased), certificates.Sum(c => c.RetentionValue)));
             rows.Add(("1240", Movements(MovementType.PayeeAdvancePaid), certificates.Sum(c => c.AdvanceValue)));
         }

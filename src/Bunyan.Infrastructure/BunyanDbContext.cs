@@ -30,6 +30,7 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
     public DbSet<Party> Parties => Set<Party>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
     public DbSet<Attachment> Attachments => Set<Attachment>();
+    public DbSet<PartyOpening> PartyOpenings => Set<PartyOpening>();
     public DbSet<ApprovalPolicy> ApprovalPolicies => Set<ApprovalPolicy>();
     public DbSet<PurchaseInvoice> PurchaseInvoices => Set<PurchaseInvoice>();
     public DbSet<PurchaseLine> PurchaseLines => Set<PurchaseLine>();
@@ -263,6 +264,14 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.ContentType).HasMaxLength(128).IsRequired();
             e.Property(x => x.StorageKey).HasMaxLength(256).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(512);
+        });
+
+        model.Entity<PartyOpening>(e =>
+        {
+            Tenant(e);
+            e.HasIndex(x => x.PartyId);
+            // مستند واحد لكل رصيد افتتاحي: إعادة إرسال الطلب لا تكتب سجلين.
+            e.HasIndex(x => x.DocumentId).IsUnique();
         });
 
         model.Entity<PaymentAllocation>(e =>

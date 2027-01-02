@@ -1080,6 +1080,43 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.ToTable("Parties");
                 });
 
+            modelBuilder.Entity("Bunyan.Domain.PartyOpening", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Amount")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("OpeningDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("CompanyId", "Id");
+
+                    b.HasIndex("DocumentId")
+                        .IsUnique();
+
+                    b.HasIndex("PartyId");
+
+                    b.ToTable("PartyOpenings");
+                });
+
             modelBuilder.Entity("Bunyan.Domain.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2010,6 +2047,15 @@ namespace Bunyan.Migrations.Postgres.Migrations
                 });
 
             modelBuilder.Entity("Bunyan.Domain.Party", b =>
+                {
+                    b.HasOne("Bunyan.Domain.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Bunyan.Domain.PartyOpening", b =>
                 {
                     b.HasOne("Bunyan.Domain.Company", null)
                         .WithMany()

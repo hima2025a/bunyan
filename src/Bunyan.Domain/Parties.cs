@@ -37,3 +37,15 @@ public static class PartyRules
         return problems;
     }
 }
+
+/// <summary>
+/// رصيد افتتاحي لطرف، مربوط بمستنده المرحّل. يُكتب داخل معاملة الترحيل نفسها،
+/// فيعرف الكشف والأرصدة صاحب الرصيد ومبلغه بلا استخراج من نص تدقيق ولا من قيد لا يحمل معرّف الطرف.
+/// </summary>
+public sealed class PartyOpening : Entity
+{
+    public Guid PartyId { get; set; }
+    public DateOnly OpeningDate { get; set; }
+    public long Amount { get; set; }
+    public Guid DocumentId { get; set; }
+}

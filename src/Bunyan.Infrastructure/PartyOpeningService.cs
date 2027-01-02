@@ -48,6 +48,20 @@ public sealed class PartyOpeningService(
         var document = await posting.PostAsync(
             new PostingRequest(CompanyId, DocType, request.Date, operationId, null, lines), ct);
 
+        // الربط المحفوظ: من استفاد من الرصيد وبأي مبلغ، مربوطًا بمستنده المرحّل.
+        if (!await db.PartyOpenings.AnyAsync(o => o.CompanyId == CompanyId && o.DocumentId == document.Id, ct))
+        {
+            db.PartyOpenings.Add(new PartyOpening
+            {
+                CompanyId = CompanyId,
+                PartyId = preview.PartyId,
+                OpeningDate = request.Date,
+                Amount = request.Amount,
+                DocumentId = document.Id,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+
         await audit.RecordAsync(new AuditEvent(AuditAction.PartyOpeningPosted, "Party", preview.PartyId,
             $"رصيد افتتاحي {preview.Amount} — مستند {document.Year}/{document.Number}: {preview.Summary}"
             + (string.IsNullOrWhiteSpace(request.Notes) ? "" : $" — {request.Notes.Trim()}")), ct);
