@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   api, ApiError, P, money, toMinor, statusName, certificateStatusName, certificateKindName, CHEQUE_KINDS, CHEQUE_STATUS, EXPENSE_CATEGORIES, MOVEMENT_NAMES, PAYROLL_STATUS, PURCHASE_STATUS, STORE_KINDS, STORE_STATUS,
   type AuditEntry, type Certificate, type CertificateLineInput, type FinanceMovement, type Me,
@@ -236,34 +236,99 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
     { id: 'backup', label: 'النسخ الاحتياطي', permission: P.ManageMasterData },
   ];
 
+  const groups: { title: string; ids: Screen[] }[] = [
+    { title: 'المشروعات والمستخلصات', ids: ['projects', 'certificates', 'movements'] },
+    { title: 'المشتريات والمخازن', ids: ['purchases', 'stores', 'expenses', 'equipment'] },
+    { title: 'الأموال والبنوك', ids: ['payments', 'cheques', 'payroll'] },
+    { title: 'التقارير والإقفال', ids: ['report', 'financial', 'closing'] },
+    { title: 'البيانات الأساسية', ids: ['parties', 'accounts'] },
+    { title: 'الإدارة', ids: ['users', 'roles', 'audit', 'backup'] },
+  ];
+
+  const allowed = tabs.filter((tab) => can(tab.permission));
+  const current = allowed.find((tab) => tab.id === screen) ?? allowed[0];
+  const [collapsed, setCollapsed] = useState(() => window.localStorage.getItem('bunyan.rail') === '1');
+  const [drawer, setDrawer] = useState(false);
+
+  const toggleRail = () => {
+    setCollapsed((value) => {
+      window.localStorage.setItem('bunyan.rail', value ? '0' : '1');
+      return !value;
+    });
+  };
+
+  const pick = (id: Screen) => {
+    setScreen(id);
+    setDrawer(false);
+  };
+
   async function signOut() {
     await api.logout();
     onSignedOut();
   }
 
   return (
-    <div className="app">
-      <header>
-        <strong>BUNYAN | بُنيان</strong>
-        <nav>
-          {tabs.filter((tab) => can(tab.permission)).map((tab) => (
-            <button
-              key={tab.id}
-              data-testid={`nav-${tab.id}`}
-              className={screen === tab.id ? 'active' : ''}
-              onClick={() => setScreen(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
+    <div className={`app${collapsed ? ' rail' : ''}${drawer ? ' drawer-open' : ''}`}>
+      <aside className="sidebar" data-testid="sidebar">
+        <div className="brand">
+          <span className="brand-mark">B</span>
+          <span className="brand-text">BUNYAN | بُنيان</span>
+        </div>
+
+        <button
+          type="button"
+          className="rail-toggle"
+          data-testid="rail-toggle"
+          onClick={toggleRail}
+          title={collapsed ? 'توسيع القائمة' : 'طيّ القائمة'}
+        >
+          {collapsed ? '«' : '»'}
+        </button>
+
+        <nav data-testid="nav">
+          {groups.map((group) => {
+            const items = group.ids
+              .map((id) => allowed.find((tab) => tab.id === id))
+              .filter((tab): tab is { id: Screen; label: string; permission: Permission } => Boolean(tab));
+            if (!items.length) return null;
+            return (
+              <div className="nav-group" key={group.title}>
+                <div className="nav-group-title">{group.title}</div>
+                {items.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`nav-${tab.id}`}
+                    className={`nav-item${screen === tab.id ? ' active' : ''}`}
+                    title={tab.label}
+                    onClick={() => pick(tab.id)}
+                  >
+                    <span className="nav-glyph" aria-hidden="true">{tab.label.replace(/^ال/, '').slice(0, 1)}</span>
+                    <span className="nav-label">{tab.label}</span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
         </nav>
-        <span className="who" data-testid="who">{me.displayName}</span>
-        <button data-testid="sign-out" onClick={signOut}>تسجيل الخروج</button>
-      </header>
+      </aside>
 
-      {banner && <p className="error">{banner}</p>}
+      {drawer && <div className="drawer-overlay" data-testid="drawer-overlay" onClick={() => setDrawer(false)} />}
 
-      <main>
+      <div className="content">
+        <div className="topbar">
+          <button type="button" className="menu-btn" data-testid="menu-btn" onClick={() => setDrawer(true)}>
+            ☰ القائمة
+          </button>
+          <div className="crumbs" data-testid="crumbs">{current?.label ?? ''}</div>
+          <input className="topbar-search" data-testid="topbar-search" placeholder="بحث في الشاشة الحالية…" />
+          <span className="who" data-testid="who">{me.displayName}</span>
+          <button type="button" data-testid="sign-out" onClick={signOut}>تسجيل الخروج</button>
+        </div>
+
+        {banner && <p className="error">{banner}</p>}
+
+        <main>
         {screen === 'projects' && <ProjectsScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'certificates' && (
           <CertificatesScreen
@@ -296,7 +361,8 @@ function Shell({ me, onSignedOut, banner }: { me: Me; onSignedOut: () => void; b
         {screen === 'parties' && <PartiesScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'accounts' && <AccountsScreen canManage={can(P.ManageMasterData)} />}
         {screen === 'backup' && <BackupScreen />}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

@@ -20,6 +20,19 @@ export DOTNET_NOLOGO=1
 
 healthy() { curl -fsS -m 2 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; }
 
+# يجلب آخر عمل على الفرع قبل البناء، فيرى أي تعديل جديد بمجرد إعادة تشغيل الحاوية.
+BRANCH="bugfix/stability-security-accounting"
+if git rev-parse --git-dir >/dev/null 2>&1; then
+  echo "[bunyan] $(date -Is) جلب آخر $BRANCH"
+  if git fetch --depth=1 origin "$BRANCH"; then
+    if ! git reset --hard FETCH_HEAD; then
+      echo "[bunyan] تعذّر إعادة الضبط على FETCH_HEAD، أكمل بالشجرة الحالية"
+    fi
+  else
+    echo "[bunyan] تعذّر الجلب من origin، أكمل بالشجرة الحالية"
+  fi
+fi
+
 echo "[bunyan] $(date -Is) بناء الـAPI"
 if ! dotnet build src/Bunyan.Api -c Release; then
   echo "[bunyan] فشل البناء. السجل: $LOG"
