@@ -58,10 +58,19 @@ public sealed class BackupService(
         {
             // الاسم يحمل أجزاء من الثانية، ولو تكرّر لأي سبب يُضاف رقم بدل الكتابة فوق نسخة موجودة.
             path = UniquePath("", Extension);
-            if (IsPostgres)
-                await DumpPostgresAsync(path, ct);
-            else
-                BackupSqlite(SqlitePath(), path);
+            try
+            {
+                if (IsPostgres)
+                    await DumpPostgresAsync(path, ct);
+                else
+                    BackupSqlite(SqlitePath(), path);
+            }
+            catch
+            {
+                // فشل أو إلغاء في منتصف النسخ: يُحذف الملف الجزئي فلا يظهر في القائمة كنسخة.
+                TryDelete(path);
+                throw;
+            }
         }
         finally
         {
@@ -403,7 +412,17 @@ public sealed class BackupService(
                 ?? throw new BunyanException(BunyanError.InvalidRequest, $"تعذّر تشغيل {Path.GetFileName(fileName)}.");
             var output = process.StandardOutput.ReadToEndAsync(ct);
             var error = process.StandardError.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct);
+            try
+            {
+                await process.WaitForExitAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // إلغاء الطلب يقتل الأداة فورًا: لا تبقى عملية تكتب في الخلفية بعد أن رجع الطلب.
+                Kill(process);
+                throw;
+            }
+
             return (process.ExitCode, await output, await error);
         }
         catch (System.ComponentModel.Win32Exception)
@@ -412,6 +431,33 @@ public sealed class BackupService(
                 $"الأداة {Path.GetFileName(fileName)} غير موجودة على هذا الجهاز. "
                 + "نسخ PostgreSQL واستعادته يحتاجان أدوات pg_dump وpg_restore في PATH، أو حدّد مسارهما "
                 + "بمتغيّري BUNYAN_PG_DUMP وBUNYAN_PG_RESTORE.");
+        }
+    }
+
+    /// <summary>يقتل الأداة وشجرتها وينتظر خروجها، فلا تبقى عملية معلّقة بعد إلغاء الطلب.</summary>
+    private static void Kill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // خرجت بين الفحص والقتل.
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // لا صلاحية للقتل: العملية ستنتهي بنفسها، والملف الجزئي يُحذف أدناه.
+        }
+
+        try
+        {
+            process.WaitForExit(5_000);
+        }
+        catch (InvalidOperationException)
+        {
+            // خرجت بالفعل.
         }
     }
 
