@@ -101,4 +101,7 @@ public sealed record SessionCheck(Guid UserId, Guid CompanyId, Permission Permis
 public interface ISessionValidator
 {
     Task<SessionCheck?> ValidateAsync(Guid userId, Guid companyId, Guid securityStamp, CancellationToken ct = default);
+
+    /// <summary>يُنهي كل جلسات المستخدم على كل الأجهزة: بصمة أمان جديدة تُبطل كل كوكي قائمة.</summary>
+    Task RevokeAllAsync(Guid userId, CancellationToken ct = default);
 }

@@ -162,7 +162,8 @@ public sealed class ChequeService(
         };
 
         var document = await posting.PostAsync(new PostingRequest(
-            CompanyId, $"CHQ{target.ToString().ToUpperInvariant()}", cheque.DueDate, operationId, cheque.ProjectId, lines), ct);
+            CompanyId, $"CHQ{target.ToString().ToUpperInvariant()}", cheque.DueDate,
+            PostingKeys.Once("cheque-settle", cheque.Id), cheque.ProjectId, lines), ct);
 
         cheque.Status = target;
         cheque.SettleDocumentId = document.Id;

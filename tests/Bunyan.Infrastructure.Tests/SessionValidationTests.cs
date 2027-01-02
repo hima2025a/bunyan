@@ -112,4 +112,24 @@ public sealed class SessionValidationTests
 
         Assert.Null(await new SessionValidationService(db).ValidateAsync(userId, companyId, stamp));
     }
+
+    [Fact]
+    public async Task Signing_out_ends_every_session_of_the_user_on_every_device()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var (userId, companyId, stamp) = await CreateUserAsync(t, db, "session7", Permission.ViewAccounting);
+
+        var validator = new SessionValidationService(db);
+        Assert.NotNull(await validator.ValidateAsync(userId, companyId, stamp));
+
+        // الخروج من جهاز واحد: البصمة تتغيّر، فالكوكي على الجهاز الآخر تسقط أيضًا.
+        await validator.RevokeAllAsync(userId);
+
+        Assert.Null(await validator.ValidateAsync(userId, companyId, stamp));
+
+        var refreshed = await db.Users.AsNoTracking().SingleAsync(u => u.Id == userId);
+        Assert.NotEqual(stamp, refreshed.SecurityStamp);
+        Assert.NotNull(await validator.ValidateAsync(userId, companyId, refreshed.SecurityStamp));
+    }
 }

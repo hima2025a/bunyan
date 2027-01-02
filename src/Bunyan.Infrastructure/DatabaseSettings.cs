@@ -8,6 +8,40 @@ public enum DatabaseProvider { Sqlite, Postgres }
 /// <summary>إعدادات الاتصال كما تُقرأ من appsettings.json أو من متغيّرات البيئة.</summary>
 public sealed record DatabaseSettings(DatabaseProvider Provider, string ConnectionString)
 {
+    /// <summary>
+    /// وصف آمن للسجل: المضيف والقاعدة فقط، بلا مستخدم ولا كلمة مرور.
+    /// يُستخدم عند الحاجة إلى طباعة أي شيء عن الاتصال.
+    /// </summary>
+    public string Describe()
+    {
+        if (Provider == DatabaseProvider.Sqlite)
+        {
+            try
+            {
+                return new SqliteConnectionStringBuilder(ConnectionString).DataSource;
+            }
+            catch (ArgumentException)
+            {
+                return "SQLite";
+            }
+        }
+
+        try
+        {
+            var builder = new Npgsql.NpgsqlConnectionStringBuilder(ConnectionString);
+            return $"{builder.Host}:{builder.Port}/{builder.Database}";
+        }
+        catch (ArgumentException)
+        {
+            return "Postgres";
+        }
+    }
+
+    /// <summary>
+    /// طباعة الكائن بالخطأ لا تكشف نص الاتصال: تُطبع صفة الوصف الآمنة لا غير.
+    /// </summary>
+    public override string ToString() => $"{Provider} ({Describe()})";
+
     public const string ProviderKey = "Database:Provider";
     public const string ConnectionKey = "Database:ConnectionString";
     public const string ProviderEnvironmentVariable = "BUNYAN_PROVIDER";

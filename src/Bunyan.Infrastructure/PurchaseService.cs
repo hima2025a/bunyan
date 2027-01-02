@@ -190,7 +190,7 @@ public sealed class PurchaseService(
             lines.Add(new JournalLine { CompanyId = CompanyId, AccountId = accounts.VatInput, ProjectId = invoice.ProjectId, Debit = invoice.TaxValue });
 
         var document = await posting.PostAsync(new PostingRequest(
-            CompanyId, "PURCH", invoice.InvoiceDate, operationId, invoice.ProjectId, lines), ct);
+            CompanyId, "PURCH", invoice.InvoiceDate, PostingKeys.Once("purchase-post", invoice.Id), invoice.ProjectId, lines), ct);
 
         invoice.Status = PurchaseStatus.Posted;
         invoice.DocumentId = document.Id;

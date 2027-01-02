@@ -208,7 +208,7 @@ public sealed class StoreService(
 
         var accountingDocument = await posting.PostAsync(new PostingRequest(
             CompanyId, document.Kind == StoreDocumentKind.Receipt ? "STOREREC" : "STOREISS",
-            document.DocumentDate, operationId, document.ProjectId, lines), ct);
+            document.DocumentDate, PostingKeys.Once("store-post", document.Id), document.ProjectId, lines), ct);
 
         // تحديث الأرصدة بعد نجاح القيد.
         foreach (var group in document.Lines.GroupBy(l => l.ItemId))

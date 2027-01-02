@@ -180,7 +180,7 @@ public sealed class PayrollService(
 
         var postingDate = new DateOnly(run.Year, run.Month, DateTime.DaysInMonth(run.Year, run.Month));
         var document = await posting.PostAsync(new PostingRequest(
-            CompanyId, "PAYROLL", postingDate, operationId, null, lines), ct);
+            CompanyId, "PAYROLL", postingDate, PostingKeys.Once("payroll-post", run.Id), null, lines), ct);
 
         run.Status = PayrollStatus.Posted;
         run.DocumentId = document.Id;

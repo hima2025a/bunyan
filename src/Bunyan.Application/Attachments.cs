@@ -16,8 +16,12 @@ public interface IAttachmentService
     /// <summary>مجلد المرفقات الفعلي على هذا الجهاز (يُعرض للمستخدم).</summary>
     string Folder { get; }
 
+    /// <summary>
+    /// يرفع مرفقًا. تمرير <paramref name="operationId"/> يجعل إعادة إرسال الطلب تُعيد المرفق القائم
+    /// بدل كتابة ملف وسجل ثانيين.
+    /// </summary>
     Task<AttachmentView> UploadAsync(string entityType, Guid entityId, string fileName, string contentType,
-        Stream content, string? notes = null, CancellationToken ct = default);
+        Stream content, string? notes = null, Guid? operationId = null, CancellationToken ct = default);
 
     Task<IReadOnlyList<AttachmentView>> ListAsync(string entityType, Guid entityId, CancellationToken ct = default);
 

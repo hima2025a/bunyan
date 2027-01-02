@@ -264,6 +264,8 @@ public sealed class BunyanDbContext(DbContextOptions<BunyanDbContext> options) :
             e.Property(x => x.ContentType).HasMaxLength(128).IsRequired();
             e.Property(x => x.StorageKey).HasMaxLength(256).IsRequired();
             e.Property(x => x.Notes).HasMaxLength(512);
+            // القيم الفارغة متعددة مسموحة في المزوّدين، فالفهرس يحمي الطلبات المكررة فقط.
+            e.HasIndex(x => new { x.CompanyId, x.OperationId }).IsUnique();
         });
 
         model.Entity<PartyOpening>(e =>

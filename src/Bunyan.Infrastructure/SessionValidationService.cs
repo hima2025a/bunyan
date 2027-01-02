@@ -31,4 +31,16 @@ public sealed class SessionValidationService(BunyanDbContext db) : ISessionValid
 
         return new SessionCheck(user.Id, user.CompanyId, user.Role?.Permissions ?? Permission.None, user.DisplayName);
     }
+
+    /// <summary>
+    /// الخروج يُبطل بصمة الأمان، فتنتهي كل جلسات هذا المستخدم على كل الأجهزة —
+    /// نسخة مسروقة من الكوكي لا تعمل بعد خروجه.
+    /// </summary>
+    public Task RevokeAllAsync(Guid userId, CancellationToken ct = default)
+    {
+        var stamp = Guid.CreateVersion7();
+        return db.Users
+            .Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.SecurityStamp, stamp), ct);
+    }
 }

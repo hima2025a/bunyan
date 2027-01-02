@@ -67,7 +67,7 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         }
 
         // لا يُعلَن النجاح قبل الفحص: نسخة ناقصة أو فارغة تُحذف ويُقال السبب، فلا يعتمد المستخدم على ملف تالف.
-        var check = Verify(Path.GetFileName(path));
+        var check = VerifyCore(Path.GetFileName(path));
         if (!check.Ok)
         {
             TryDelete(path);
@@ -85,6 +85,9 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
 
     public IReadOnlyList<BackupFile> List()
     {
+        // أسماء النسخ ومسارها ليست معلومة عامة: إدارة البيانات الأساسية وحدها تراها.
+        authorizer.Ensure(Permission.ManageMasterData);
+
         if (!Directory.Exists(Folder))
             return [];
 
@@ -98,6 +101,15 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
     }
 
     public BackupVerification Verify(string fileName)
+    {
+        authorizer.Ensure(Permission.ManageMasterData);
+        return VerifyWithoutPermission(fileName);
+    }
+
+    /// <summary>فحص بلا فحص صلاحية: يُستدعى من عمليات الخدمة نفسها بعد التحقق منها.</summary>
+    private BackupVerification VerifyCore(string fileName) => VerifyWithoutPermission(fileName);
+
+    private BackupVerification VerifyWithoutPermission(string fileName)
     {
         var path = ResolvePath(fileName);
         if (path is null || !File.Exists(path))
@@ -224,7 +236,7 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         authorizer.Ensure(Permission.ManageMasterData);
 
         var path = ResolvePath(fileName);
-        var check = Verify(fileName);
+        var check = VerifyCore(fileName);
         if (!check.Ok || path is null)
             throw new BunyanException(BunyanError.InvalidRequest, $"لا يمكن الاستعادة: {check.Message}");
 
@@ -257,7 +269,10 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
 
         var live = SqlitePath();
         SqliteConnection.ClearAllPools();
-        File.Copy(path, live, overwrite: true);
+
+        // واجهة النسخ في SQLite لا نسخ الملف: الكتابة فوق ملف قاعدة عاملة بنسخ ملف
+        // قد تُفسدها مع WAL/الجريدة، أما BackupDatabase فتكتب الصفحات داخل معاملة القاعدة.
+        BackupSqlite(path, live);
         SqliteConnection.ClearAllPools();
 
         await audit.RecordAsync(new AuditEvent(AuditAction.BackupRestored, "Backup", null,

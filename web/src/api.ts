@@ -394,6 +394,8 @@ export const api = {
     form.append('entityType', entityType);
     form.append('entityId', entityId);
     form.append('file', file);
+    // معرّف ثابت للرفعة: إعادة المحاولة لا تُنشئ مرفقًا ثانيًا.
+    form.append('operationId', newOperationId());
     const response = await fetch('/api/attachments', { method: 'POST', body: form, credentials: 'same-origin' });
     const text = await response.text();
     const body = text ? JSON.parse(text) : null;

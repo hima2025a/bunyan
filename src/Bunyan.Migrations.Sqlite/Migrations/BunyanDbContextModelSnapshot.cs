@@ -188,6 +188,9 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StorageKey")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -206,6 +209,9 @@ namespace Bunyan.Migrations.Sqlite.Migrations
                     b.HasKey("Id");
 
                     b.HasAlternateKey("CompanyId", "Id");
+
+                    b.HasIndex("CompanyId", "OperationId")
+                        .IsUnique();
 
                     b.HasIndex("CompanyId", "EntityType", "EntityId");
 

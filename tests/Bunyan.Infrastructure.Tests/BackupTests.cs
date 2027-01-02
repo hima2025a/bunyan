@@ -1,4 +1,5 @@
 using Bunyan.Application;
+using Bunyan.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bunyan.Infrastructure.Tests;
@@ -244,12 +245,25 @@ public sealed class BackupTests : IDisposable
     /// <summary>فحص ملف بلا قاعدة بيانات: نفس منطق الخدمة على مجلد محدَّد.</summary>
     private sealed class BackupServiceProbe(string folder)
     {
-        private readonly BackupService _service = new(
-            new BunyanDbContext(new DbContextOptionsBuilder<BunyanDbContext>()
-                .UseSqlite($"Data Source={Path.Combine(folder, "probe.db")}").Options),
-            new UserSession(), new Authorizer(new UserSession()),
-            new AuditLogService(new BunyanDbContext(new DbContextOptionsBuilder<BunyanDbContext>()
-                .UseSqlite($"Data Source={Path.Combine(folder, "probe.db")}").Options), new UserSession(), new Authorizer(new UserSession())));
+        private readonly BackupService _service = Build(folder);
+
+        private static BackupService Build(string folder)
+        {
+            // الفحص يحتاج صلاحية إدارة البيانات الأساسية، فالجلسة هنا جلسة مدير.
+            var session = new UserSession();
+            session.SignIn(new AppUser
+            {
+                Id = Guid.CreateVersion7(),
+                CompanyId = Guid.CreateVersion7(),
+                DisplayName = "مدير الفحص",
+            }, Permission.Administrator);
+
+            var options = new DbContextOptionsBuilder<BunyanDbContext>()
+                .UseSqlite($"Data Source={Path.Combine(folder, "probe.db")}").Options;
+            var db = new BunyanDbContext(options);
+            return new BackupService(db, session, new Authorizer(session),
+                new AuditLogService(db, session, new Authorizer(session)));
+        }
 
         public BackupVerification Verify(string fileName) => _service.Verify(fileName);
     }
@@ -402,5 +416,81 @@ public sealed class BackupTests : IDisposable
         Assert.Contains("JournalEntries", quotedTables);
 
         Assert.Empty(BackupService.ParseDumpTables("; لا شيء هنا"));
+    }
+
+    /// <summary>
+    /// استعادة PostgreSQL إلى قاعدة مؤقتة منفصلة ثم القراءة منها: دليل على أن النسخة تحمل البيانات فعلًا،
+    /// ولا تمسّ قاعدة الاختبار نفسها. يعمل حين يكون pg_dump/pg_restore بنفس إصدار الخادم أو أحدث.
+    /// </summary>
+    [Fact]
+    public async Task Postgres_dump_restores_into_a_separate_database_with_the_same_rows()
+    {
+        if (!TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+        await t.PostAsync(t.Request(12_000));
+
+        BackupFile backup;
+        await using (var db = t.NewContext())
+        {
+            try
+            {
+                backup = await Service(t, db).CreateAsync();
+            }
+            catch (BunyanException failure)
+            {
+                // عميل pg_dump غير مطابق للخادم: الفحص أعلاه يغطي هذه الحالة برسالة واضحة.
+                Assert.Contains("pg_dump", failure.Message);
+                return;
+            }
+        }
+
+        var server = new Npgsql.NpgsqlConnectionStringBuilder(
+            Environment.GetEnvironmentVariable("BUNYAN_POSTGRES"));
+        var target = $"r_{Guid.NewGuid():N}";
+
+        await using var admin = new Npgsql.NpgsqlConnection(server.ConnectionString);
+        await admin.OpenAsync();
+        await using (var create = new Npgsql.NpgsqlCommand($"CREATE DATABASE {target}", admin))
+            await create.ExecuteNonQueryAsync();
+
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo("pg_restore")
+            {
+                UseShellExecute = false,
+                RedirectStandardError = true,
+            };
+            foreach (var argument in new[]
+                     {
+                         "--exit-on-error", "--no-owner", "--no-password",
+                         $"--host={server.Host}", $"--port={server.Port}",
+                         $"--username={server.Username}", $"--dbname={target}", backup.FullPath,
+                     })
+                start.ArgumentList.Add(argument);
+            start.Environment["PGPASSWORD"] = server.Password;
+
+            using var process = System.Diagnostics.Process.Start(start)!;
+            var error = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.True(process.ExitCode == 0, error);
+
+            server.Database = target;
+            server.Pooling = false;
+            await using var restored = new Npgsql.NpgsqlConnection(server.ConnectionString);
+            await restored.OpenAsync();
+
+            await using var count = new Npgsql.NpgsqlCommand("SELECT COUNT(*) FROM \"JournalLines\"", restored);
+            Assert.Equal(2L, Convert.ToInt64(await count.ExecuteScalarAsync()));
+
+            await using var total = new Npgsql.NpgsqlCommand("SELECT COALESCE(SUM(\"Debit\"), 0) FROM \"JournalLines\"", restored);
+            Assert.Equal(12_000L, Convert.ToInt64(await total.ExecuteScalarAsync()));
+        }
+        finally
+        {
+            await using var drop = new Npgsql.NpgsqlCommand($"DROP DATABASE {target} WITH (FORCE)", admin);
+            await drop.ExecuteNonQueryAsync();
+        }
     }
 }

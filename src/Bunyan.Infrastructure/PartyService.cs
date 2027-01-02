@@ -117,16 +117,57 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
         authorizer.Ensure(Permission.ViewAccounting);
 
         var party = await FindAsync(partyId, ct);
+        return await BuildStatementAsync(new PartySubject(party.Id, party.Kind, party.Code, party.Name), ct);
+    }
+
+    /// <summary>
+    /// كشف بالاسم لجهة قد لا يكون لها سجل في الدليل (مدفوعات مسجّلة باسم نصّي).
+    /// يستخدم نفس حساب الكشف بالمعرّف، فلا يختلف رقم الشاشة عن رقم ورقة الطباعة.
+    /// </summary>
+    public async Task<PartyStatementView> StatementForNameAsync(string partyName, CancellationToken ct = default)
+    {
+        authorizer.Ensure(Permission.ViewAccounting);
+
+        var name = (partyName ?? "").Trim();
+        if (name.Length == 0)
+            throw new BunyanException(BunyanError.InvalidRequest, "اسم الجهة مطلوب.");
+
+        var party = await db.Parties.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.CompanyId == CompanyId && p.Name == name, ct);
+
+        if (party is not null)
+            return await BuildStatementAsync(new PartySubject(party.Id, party.Kind, party.Code, party.Name), ct);
+
+        // بلا سجل: النوع يُستنتج من المستندات — مستخلص عميل باسمها يعني أنها عميل، وإلا فهي مقاول.
+        var isCustomer = await (from c in db.Certificates.AsNoTracking()
+                                join p in db.Projects.AsNoTracking() on c.ProjectId equals p.Id
+                                where c.CompanyId == CompanyId
+                                      && c.Status == CertificateStatus.Posted
+                                      && c.Kind == CertificateKind.Client
+                                      && p.ClientName == name
+                                select c.Id).AnyAsync(ct);
+
+        return await BuildStatementAsync(
+            new PartySubject(null, isCustomer ? PartyKind.Customer : PartyKind.Subcontractor, "", name), ct);
+    }
+
+    /// <summary>جهة الكشف: طرف من الدليل بمعرّفه، أو اسم نصّي بلا سجل.</summary>
+    private sealed record PartySubject(Guid? Id, PartyKind Kind, string Code, string Name);
+
+    private async Task<PartyStatementView> BuildStatementAsync(PartySubject subject, CancellationToken ct)
+    {
         var rows = new List<(DateOnly Date, string Document, string Reference, long Debit, long Credit)>();
         string note;
 
         // الأرصدة الافتتاحية سطور في الكشف: بلا سطر لها يكون الرصيد الجاري ناقصًا.
-        var openings = await db.PartyOpenings.AsNoTracking()
-            .Where(o => o.CompanyId == CompanyId && o.PartyId == partyId)
-            .Select(o => new { o.OpeningDate, o.Amount })
-            .ToListAsync(ct);
+        var openings = subject.Id is { } partyId
+            ? await db.PartyOpenings.AsNoTracking()
+                .Where(o => o.CompanyId == CompanyId && o.PartyId == partyId)
+                .Select(o => new { o.OpeningDate, o.Amount })
+                .ToListAsync(ct)
+            : [];
 
-        if (party.Kind == PartyKind.Customer)
+        if (subject.Kind == PartyKind.Customer)
         {
             // الربط أولًا؛ ومستخلصات المشروعات القديمة التي بلا ربط تُطابق بالاسم النصي.
             var certificates = await (from c in db.Certificates.AsNoTracking()
@@ -134,7 +175,8 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                                       where c.CompanyId == CompanyId
                                             && c.Status == CertificateStatus.Posted
                                             && c.Kind == CertificateKind.Client
-                                            && (p.CustomerId == partyId || (p.CustomerId == null && p.ClientName == party.Name))
+                                            && (p.CustomerId == subject.Id
+                                                || (p.CustomerId == null && p.ClientName == subject.Name))
                                       select new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue, p.Code })
                 .ToListAsync(ct);
 
@@ -149,7 +191,8 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                 .Where(c => c.CompanyId == CompanyId
                             && c.Status == CertificateStatus.Posted
                             && c.Kind != CertificateKind.Client
-                            && (c.PayeePartyId == partyId || (c.PayeePartyId == null && c.PayeeName == party.Name)))
+                            && (c.PayeePartyId == subject.Id
+                                || (c.PayeePartyId == null && c.PayeeName == subject.Name)))
                 .Select(c => new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue })
                 .ToListAsync(ct);
 
@@ -158,7 +201,7 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                 "مستخلص", 0L, c.Total)));
 
             var payments = await db.Payments.AsNoTracking()
-                .Where(p => p.CompanyId == CompanyId && p.PartyName == party.Name)
+                .Where(p => p.CompanyId == CompanyId && p.PartyName == subject.Name)
                 .Select(p => new { p.PaymentDate, p.Amount, p.Reference })
                 .ToListAsync(ct);
 
@@ -177,10 +220,11 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
             .ToList();
 
         // تكوين الموقف: كل حساب على حدة، لأن المحتجز والدفعات المقدمة في حسابات أخرى لا في حساب الطرف.
-        var accounts = await AccountBalancesAsync(party, ct);
+        var accounts = await AccountBalancesAsync(subject, ct);
         var net = accounts.Sum(a => a.Balance);
 
-        return new PartyStatementView(party.Id, party.Kind, party.Code, party.Name, balance, lines, note, accounts, net);
+        return new PartyStatementView(subject.Id ?? Guid.Empty, subject.Kind, subject.Code, subject.Name,
+            balance, lines, note, accounts, net);
     }
 
     /// <summary>
@@ -189,31 +233,33 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
     /// المقاول: دائنون ٢١١٠، محتجز ٢١٤٠، دفعات مقدمة ١٢٤٠.
     /// الحركات المالية تُنسب بالاسم النصي لأنها لا تحمل معرّف طرف.
     /// </summary>
-    private async Task<List<PartyAccountBalance>> AccountBalancesAsync(Party party, CancellationToken ct)
+    private async Task<List<PartyAccountBalance>> AccountBalancesAsync(PartySubject subject, CancellationToken ct)
     {
         var movements = await db.FinanceMovements.AsNoTracking()
-            .Where(m => m.CompanyId == CompanyId && m.PartyName == party.Name)
+            .Where(m => m.CompanyId == CompanyId && m.PartyName == subject.Name)
             .Select(m => new { m.Type, m.Amount })
             .ToListAsync(ct);
 
         long Movements(MovementType type) => movements.Where(m => m.Type == type).Sum(m => m.Amount);
 
         // الأرصدة الافتتاحية: مبلغ محفوظ مربوط بالطرف ومستنده، لا مستخرج من نص.
-        var opening = await db.PartyOpenings.AsNoTracking()
-            .Where(o => o.CompanyId == CompanyId && o.PartyId == party.Id)
-            .SumAsync(o => o.Amount, ct);
+        var opening = subject.Id is { } partyId
+            ? await db.PartyOpenings.AsNoTracking()
+                .Where(o => o.CompanyId == CompanyId && o.PartyId == partyId)
+                .SumAsync(o => o.Amount, ct)
+            : 0L;
 
         var rows = new List<(string Code, long Debit, long Credit)>();
 
-        if (party.Kind == PartyKind.Customer)
+        if (subject.Kind == PartyKind.Customer)
         {
             var certificates = await (from c in db.Certificates.AsNoTracking()
                                       join p in db.Projects.AsNoTracking() on c.ProjectId equals p.Id
                                       where c.CompanyId == CompanyId
                                             && c.Status == CertificateStatus.Posted
                                             && c.Kind == CertificateKind.Client
-                                            && (p.CustomerId == party.Id
-                                                || (p.CustomerId == null && p.ClientName == party.Name))
+                                            && (p.CustomerId == subject.Id
+                                                || (p.CustomerId == null && p.ClientName == subject.Name))
                                       select new { c.NetValue, c.TaxValue, c.RetentionValue, c.AdvanceValue })
                 .ToListAsync(ct);
 
@@ -227,20 +273,20 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                 .Where(c => c.CompanyId == CompanyId
                             && c.Status == CertificateStatus.Posted
                             && c.Kind != CertificateKind.Client
-                            && (c.PayeePartyId == party.Id
-                                || (c.PayeePartyId == null && c.PayeeName == party.Name)))
+                            && (c.PayeePartyId == subject.Id
+                                || (c.PayeePartyId == null && c.PayeeName == subject.Name)))
                 .Select(c => new { c.NetValue, c.TaxValue, c.RetentionValue, c.AdvanceValue })
                 .ToListAsync(ct);
 
             var paid = await db.Payments.AsNoTracking()
-                .Where(p => p.CompanyId == CompanyId && p.PartyName == party.Name)
+                .Where(p => p.CompanyId == CompanyId && p.PartyName == subject.Name)
                 .SumAsync(p => p.Amount, ct);
 
             var bought = await (from invoice in db.PurchaseInvoices.AsNoTracking()
                                 join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
                                 where invoice.CompanyId == CompanyId
                                       && invoice.Status == PurchaseStatus.Posted
-                                      && supplier.Name == party.Name
+                                      && supplier.Name == subject.Name
                                 select invoice.Total + invoice.TaxValue).SumAsync(ct);
 
             rows.Add(("2110", paid, opening + bought + certificates.Sum(c => c.NetValue + c.TaxValue)));

@@ -17,6 +17,8 @@ public sealed class Attachment : Entity
     public string? Notes { get; set; }
     public DateTime UploadedAtUtc { get; set; } = DateTime.UtcNow;
     public Guid? UploadedByUserId { get; set; }
+    /// <summary>معرّف عملية الرفع: إعادة إرسال نفس الطلب لا تُنشئ مرفقًا ثانيًا.</summary>
+    public Guid? OperationId { get; set; }
 }
 
 public static class AttachmentRules

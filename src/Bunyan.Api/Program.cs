@@ -225,8 +225,13 @@ app.MapPost("/api/auth/login", async (SignInRequest request, IAuthenticationServ
     return Results.Ok(new { displayName = result.DisplayName, permissions = (int)result.Permissions });
 });
 
-app.MapPost("/api/auth/logout", async (IAuthenticationService authentication, SessionCookie cookie, HttpContext context, CancellationToken ct) =>
+app.MapPost("/api/auth/logout", async (IAuthenticationService authentication, ISessionValidator validator,
+    IUserContext user, SessionCookie cookie, HttpContext context, CancellationToken ct) =>
 {
+    // الخروج يُبطل بصمة الأمان: كل جلسات المستخدم على كل الأجهزة تنتهي، لا هذه الجلسة وحدها.
+    if (user.UserId is { } userId)
+        await validator.RevokeAllAsync(userId, ct);
+
     await authentication.SignOutAsync(ct);
     cookie.Clear(context);
     return Results.Ok(new { signedOut = true });
@@ -637,9 +642,13 @@ app.MapPost("/api/attachments", async (HttpRequest request, IAttachmentService a
         if (!Guid.TryParse(form["entityId"].ToString(), out var entityId))
             return Results.Json(new { error = "InvalidRequest", message = "معرّف المستند غير صالح." }, statusCode: 400);
 
+        Guid? operationId = Guid.TryParse(form["operationId"].ToString(), out var parsedOperation)
+            ? parsedOperation
+            : null;
+
         await using var stream = file.OpenReadStream();
         var uploaded = await attachments.UploadAsync(entityType, entityId, file.FileName,
-            file.ContentType, stream, form["notes"].ToString(), ct);
+            file.ContentType, stream, form["notes"].ToString(), operationId, ct);
         return Results.Ok(uploaded);
     }
     catch (BunyanException failure)
@@ -677,23 +686,44 @@ app.MapPost("/api/purchases/{id:guid}/cancel", (Guid id, CancelBusinessDocumentR
     IBusinessCancellationService cancellations, CancellationToken ct) =>
     Guard(async () => Results.Ok(await cancellations.CancelPurchaseAsync(id, request, ct))));
 
-app.MapGet("/print/statement", async (string partyName, IPaymentService payments,
+app.MapGet("/print/statement", async (string partyName, IPartyService parties,
     ICompanyProfileService company, CancellationToken ct) =>
 {
-    var rows = await payments.StatementAsync(partyName, ct);
+    // نفس حساب كشف الشاشة بالحرف: تكوين الموقف ثم حركة الحساب الأساسي.
+    var statement = await parties.StatementForNameAsync(partyName, ct);
     var profile = await company.GetAsync(ct);
 
     var body = new StringBuilder();
     body.Append($"""
       <table>
-        <tr><th>الجهة</th><td colspan="3">{PrintPages.Text(partyName)}</td></tr>
-        <tr><th>عدد الحركات</th><td>{rows.Count}</td><th>الرصيد</th><td>{PrintPages.Money0(rows.LastOrDefault()?.Balance ?? 0)}</td></tr>
+        <tr><th>الجهة</th><td colspan="3">{PrintPages.Text(statement.Name)}</td></tr>
+        <tr><th>عدد الحركات</th><td>{statement.Lines.Count}</td><th>رصيد الحساب الأساسي</th><td>{PrintPages.Money0(statement.ClosingBalance)}</td></tr>
+      </table>
+      <table>
+        <tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
+      """);
+
+    foreach (var account in statement.Accounts)
+    {
+        body.Append($"""
+          <tr>
+            <td>{PrintPages.Text($"{account.Code} — {account.Name}")}</td>
+            <td>{PrintPages.Money0(account.Debit)}</td>
+            <td>{PrintPages.Money0(account.Credit)}</td>
+            <td>{PrintPages.Money0(account.Balance)}</td>
+          </tr>
+          """);
+    }
+
+    var direction = statement.NetPosition >= 0 ? "مستحق لنا على الجهة" : "مستحق للجهة علينا";
+    body.Append($"""
+      <tr><th colspan="3">صافي الموقف</th><th>{PrintPages.Money0(Math.Abs(statement.NetPosition))} ({direction})</th></tr>
       </table>
       <table>
         <tr><th>التاريخ</th><th>المستند</th><th>المرجع</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>
       """);
 
-    foreach (var row in rows)
+    foreach (var row in statement.Lines)
     {
         body.Append($"""
           <tr>
@@ -707,10 +737,14 @@ app.MapGet("/print/statement", async (string partyName, IPaymentService payments
           """);
     }
 
-    body.Append("</table><p class=\"stamp\">الرصيد موجب = مستحق على الجهة، سالب = مستحق لها.</p>");
+    body.Append($"""
+      </table>
+      <p class="stamp">{PrintPages.Text(statement.Note)}</p>
+      <p class="stamp">المحتجز والدفعات المقدمة في حسابهما لا في حساب الطرف، فلا تُخصم مرتين. صافي الموقف موجب = مستحق لنا، سالب = مستحق علينا.</p>
+      """);
 
-    return Results.Content(PrintPages.Page(profile.Name, "كشف حساب مورد / مقاول",
-        $"{partyName} — {profile.CurrencyCode}", body.ToString()), "text/html; charset=utf-8");
+    return Results.Content(PrintPages.Page(profile.Name, "كشف حساب جهة",
+        $"{statement.Name} — {profile.CurrencyCode}", body.ToString()), "text/html; charset=utf-8");
 });
 
 app.MapGet("/print/certificate/{id:guid}", async (Guid id, ICertificateService certificates,

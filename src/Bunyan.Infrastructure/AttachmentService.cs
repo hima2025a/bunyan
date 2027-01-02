@@ -32,9 +32,19 @@ public sealed class AttachmentService(BunyanDbContext db, IUserContext session, 
     }
 
     public async Task<AttachmentView> UploadAsync(string entityType, Guid entityId, string fileName,
-        string contentType, Stream content, string? notes = null, CancellationToken ct = default)
+        string contentType, Stream content, string? notes = null, Guid? operationId = null,
+        CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ManageMasterData);
+
+        // نفس العملية أُرسلت قبل ذلك: تُعاد نتيجتها بلا ملف ولا سجل جديد.
+        if (operationId is { } existingOperation)
+        {
+            var previous = await db.Attachments.AsNoTracking()
+                .SingleOrDefaultAsync(a => a.CompanyId == CompanyId && a.OperationId == existingOperation, ct);
+            if (previous is not null)
+                return View(previous);
+        }
 
         var safeName = Path.GetFileName(fileName ?? "");
         await using var buffer = new MemoryStream();
@@ -56,6 +66,7 @@ public sealed class AttachmentService(BunyanDbContext db, IUserContext session, 
             ByteSize = buffer.Length,
             Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             UploadedByUserId = session.UserId,
+            OperationId = operationId,
         };
 
         var relative = Path.Combine(CompanyId.ToString("N"), DateTime.UtcNow.ToString("yyyyMM"),

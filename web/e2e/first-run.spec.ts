@@ -307,6 +307,14 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await expect(page.getByTestId('party-account-1230')).toContainText('٥٬٠٠٠');
   await expect(page.getByTestId('party-statement-net')).toContainText('صافي الموقف');
 
+  // ورقة الطباعة تُحسب من نفس المصدر: نفس الحسابات وصافي الموقف.
+  const printed = await page.request.get(`/print/statement?partyName=${encodeURIComponent('شركة الإسكان')}`);
+  expect(printed.status()).toBe(200);
+  const printedHtml = await printed.text();
+  expect(printedHtml).toContain('صافي الموقف');
+  expect(printedHtml).toContain('مدينون');
+  expect(printedHtml).toContain('99٬000');
+
   // 6.07) دليل الحسابات: إضافة حساب جديد يظهر في الدليل
   await page.getByTestId('nav-accounts').click();
   await page.getByTestId('account-code').fill('3100');

@@ -193,6 +193,9 @@ namespace Bunyan.Migrations.Postgres.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("character varying(512)");
 
+                    b.Property<Guid?>("OperationId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("StorageKey")
                         .IsRequired()
                         .HasMaxLength(256)
@@ -211,6 +214,9 @@ namespace Bunyan.Migrations.Postgres.Migrations
                     b.HasKey("Id");
 
                     b.HasAlternateKey("CompanyId", "Id");
+
+                    b.HasIndex("CompanyId", "OperationId")
+                        .IsUnique();
 
                     b.HasIndex("CompanyId", "EntityType", "EntityId");
 

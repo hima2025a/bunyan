@@ -214,7 +214,7 @@ public sealed class CertificateService(
 
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, certificate.Kind == CertificateKind.Client ? "CERT" : "SUBCERT",
-            certificate.PeriodTo, operationId, certificate.ProjectId, lines), ct);
+            certificate.PeriodTo, PostingKeys.Once("certificate-post", certificate.Id), certificate.ProjectId, lines), ct);
 
         certificate.Status = CertificateStatus.Posted;
         certificate.DocumentId = document.Id;

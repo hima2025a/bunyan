@@ -274,4 +274,56 @@ public sealed class BalancesConsistencyTests
         Assert.Equal(7_500_00L, statement.NetPosition);
         Assert.Equal(7_500_00L, statement.ClosingBalance);
     }
+
+    [Fact]
+    public async Task The_printed_statement_by_name_gives_the_same_answer_as_the_screen()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+
+        var parties = new PartyService(db, t.Session, t.Authorizer, t.Audit(db));
+        var payee = await parties.CreateAsync(new SavePartyRequest(
+            PartyKind.Subcontractor, "SC-PRN", "مقاول الطباعة", null, null, null));
+
+        var project = await TestDb.Projects(db, t.Session).CreateAsync(new CreateProjectRequest(
+            "PRJ-PRN", "مشروع الطباعة", "عميل", "C-P", new DateOnly(2027, 1, 1), 1_000_000_00L,
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 12, 31), null));
+
+        var certificates = TestDb.Certificates(db, t.Session);
+        var certificate = await certificates.CreateAsync(new CreateCertificateRequest(
+            project.Id, CertificateKind.Subcontractor, "مقاول الطباعة",
+            new DateOnly(2027, 1, 1), new DateOnly(2027, 1, 31), 1000, 500, null,
+            [new CertificateLineInput("أعمال", "م2", 1, 40_000_00L)], payee.Id, 1400));
+        await certificates.ApproveAsync(certificate.Id);
+        await certificates.PostAsync(certificate.Id, Guid.CreateVersion7());
+
+        await Movements(t, db).CreateAsync(new CreateMovementRequest(
+            project.Id, MovementType.PayeeAdvancePaid, "مقاول الطباعة",
+            new DateOnly(2027, 1, 8), 2_000_00L, null), Guid.CreateVersion7());
+
+        await Payments(t, db).CreateAsync(new CreatePaymentRequest(
+            "مقاول الطباعة", project.Id, new DateOnly(2027, 1, 26), 8_000_00L, PaymentMethod.Bank, "ش-1", null),
+            Guid.CreateVersion7());
+
+        var screen = await parties.StatementAsync(payee.Id);
+        var printed = await parties.StatementForNameAsync("مقاول الطباعة");
+
+        // نفس الحساب بالحرف: نفس الحسابات ونفس الأرصدة ونفس صافي الموقف ونفس السطور.
+        Assert.Equal(screen.Accounts.Select(a => (a.Code, a.Debit, a.Credit, a.Balance)),
+            printed.Accounts.Select(a => (a.Code, a.Debit, a.Credit, a.Balance)));
+        Assert.Equal(screen.NetPosition, printed.NetPosition);
+        Assert.Equal(screen.ClosingBalance, printed.ClosingBalance);
+        Assert.Equal(screen.Lines.Count, printed.Lines.Count);
+
+        // وجهة بلا سجل في الدليل تُحسب بالاسم نفسه (مدفوعات مسجّلة باسم نصّي).
+        await Payments(t, db).CreateAsync(new CreatePaymentRequest(
+            "مقاول بلا سجل", project.Id, new DateOnly(2027, 1, 27), 1_500_00L, PaymentMethod.Cash, null, null),
+            Guid.CreateVersion7());
+
+        var unregistered = await parties.StatementForNameAsync("مقاول بلا سجل");
+        var payable = unregistered.Accounts.Single(a => a.Code == "2110");
+        Assert.Equal(1_500_00L, payable.Debit);
+        // دفع بلا مستخلص = رصيد مدين لنا عليه (دفعة مقدمة)، لا رصيد دائن.
+        Assert.Equal(1_500_00L, unregistered.NetPosition);
+    }
 }

@@ -27,7 +27,14 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: أدوات مساعدة
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client sqlite3
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17 sqlite3
+          pg_dump --version
+          psql --version
 
       - name: Migrations must be committed
         run: |

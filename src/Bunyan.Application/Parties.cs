@@ -39,6 +39,12 @@ public interface IPartyService
 
     /// <summary>كشف حساب الطرف من المستندات المرحّلة، بالربط أولًا ثم بالاسم النصي.</summary>
     Task<PartyStatementView> StatementAsync(Guid partyId, CancellationToken ct = default);
+
+    /// <summary>
+    /// كشف بالاسم لجهة قد لا يكون لها سجل في الدليل. يستخدم نفس الحساب،
+    /// فلا يختلف رقم ورقة الطباعة عن رقم الشاشة.
+    /// </summary>
+    Task<PartyStatementView> StatementForNameAsync(string partyName, CancellationToken ct = default);
 }
 
 /// <summary>نتيجة استيراد ملف: إما نجح كله، أو فشل بلا كتابة مع أسطر الأخطاء.</summary>
