@@ -129,11 +129,11 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                                             && c.Status == CertificateStatus.Posted
                                             && c.Kind == CertificateKind.Client
                                             && (p.CustomerId == partyId || (p.CustomerId == null && p.ClientName == party.Name))
-                                      select new { c.PeriodTo, c.Year, c.Number, c.NetValue, p.Code })
+                                      select new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue, p.Code })
                 .ToListAsync(ct);
 
             rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص عميل {c.Year}/{c.Number}",
-                c.Code, c.NetValue, 0L)));
+                c.Code, c.Total, 0L)));
             note = "الكشف يشمل مستخلصات العملاء المرحّلة للمشروعات المرتبطة بهذا العميل، أو التي تحمل اسمه النصي.";
         }
         else
@@ -143,11 +143,11 @@ public sealed class PartyService(BunyanDbContext db, IUserContext session, IAuth
                             && c.Status == CertificateStatus.Posted
                             && c.Kind != CertificateKind.Client
                             && (c.PayeePartyId == partyId || (c.PayeePartyId == null && c.PayeeName == party.Name)))
-                .Select(c => new { c.PeriodTo, c.Year, c.Number, c.NetValue })
+                .Select(c => new { c.PeriodTo, c.Year, c.Number, Total = c.NetValue + c.TaxValue })
                 .ToListAsync(ct);
 
             rows.AddRange(certificates.Select(c => (c.PeriodTo, $"مستخلص مقاول {c.Year}/{c.Number}",
-                "مستخلص", 0L, c.NetValue)));
+                "مستخلص", 0L, c.Total)));
 
             var payments = await db.Payments.AsNoTracking()
                 .Where(p => p.CompanyId == CompanyId && p.PartyName == party.Name)

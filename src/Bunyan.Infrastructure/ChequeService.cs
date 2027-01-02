@@ -47,8 +47,11 @@ public sealed class ChequeService(
             x.cheque.RegisterDocumentId, x.cheque.SettleDocumentId)).ToList();
     }
 
-    public async Task<ChequeView> RegisterAsync(RegisterChequeRequest request, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<ChequeView> RegisterAsync(RegisterChequeRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => RegisterCoreAsync(request, operationId, ct), ct);
+
+    private async Task<ChequeView> RegisterCoreAsync(RegisterChequeRequest request, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var problems = ChequeRules.Check(request.PartyName, request.ChequeNumber, request.BankName, request.Amount, request.DueDate);
@@ -80,6 +83,11 @@ public sealed class ChequeService(
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, request.Kind == ChequeKind.Received ? "CHQREC" : "CHQISS",
             request.DueDate, operationId, request.ProjectId, lines), ct);
+
+        // إعادة إرسال نفس الطلب: الشيك مسجّل للمستند نفسه، فلا يُسجَّل مرتين.
+        if (await db.Cheques.AsNoTracking()
+                .SingleOrDefaultAsync(c => c.CompanyId == CompanyId && c.RegisterDocumentId == document.Id, ct) is { } existing)
+            return ToView(existing, null);
 
         var cheque = new Cheque
         {
@@ -114,8 +122,11 @@ public sealed class ChequeService(
     public Task<ChequeView> CancelAsync(Guid chequeId, Guid operationId, CancellationToken ct = default) =>
         SettleAsync(chequeId, operationId, ChequeStatus.Cancelled, ct);
 
-    private async Task<ChequeView> SettleAsync(Guid chequeId, Guid operationId, ChequeStatus target, CancellationToken ct)
-    {
+    private Task<ChequeView> SettleAsync(Guid chequeId, Guid operationId, ChequeStatus target, CancellationToken ct) =>
+        db.InTransactionAsync(() => SettleCoreAsync(chequeId, operationId, target, ct), ct);
+
+    private async Task<ChequeView> SettleCoreAsync(Guid chequeId, Guid operationId, ChequeStatus target, CancellationToken ct)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var cheque = await db.Cheques

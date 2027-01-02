@@ -38,8 +38,11 @@ public sealed class PaymentService(
             x.payment.Amount, x.payment.Method, x.payment.Reference, x.payment.DocumentId)).ToList();
     }
 
-    public async Task<PaymentView> CreateAsync(CreatePaymentRequest request, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<PaymentView> CreateAsync(CreatePaymentRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, operationId, ct), ct);
+
+    private async Task<PaymentView> CreateCoreAsync(CreatePaymentRequest request, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var problems = PaymentRules.Check(request.PartyName, request.Amount, request.PaymentDate);
@@ -69,6 +72,12 @@ public sealed class PaymentService(
             CompanyId, request.Method == PaymentMethod.Cash ? "PAYCASH" : "PAYBANK",
             request.PaymentDate, operationId, request.ProjectId, lines), ct);
 
+        // إعادة إرسال نفس الطلب (نفس OperationId): المستند موجود بالفعل، فالنتيجة دفعة واحدة لا اثنتان.
+        if (await db.Payments.AsNoTracking()
+                .SingleOrDefaultAsync(p => p.CompanyId == CompanyId && p.DocumentId == document.Id, ct) is { } existing)
+            return new PaymentView(existing.Id, existing.PartyName, existing.ProjectId, null, existing.PaymentDate,
+                existing.Amount, existing.Method, existing.Reference, existing.DocumentId);
+
         var payment = new Payment
         {
             CompanyId = CompanyId,
@@ -86,6 +95,9 @@ public sealed class PaymentService(
 
         db.Payments.Add(payment);
         await db.SaveChangesAsync(ct);
+
+        // تحقّق أخير داخل نفس المعاملة: لو سبقنا تخصيص متزامن، تُلغى الدفعة كلها بدل تجاوز المتبقي.
+        await EnsureAllocationsWithinDocumentsAsync(allocations, ct);
 
         await audit.RecordAsync(new AuditEvent(AuditAction.PaymentCreated, "Payment", payment.Id,
             $"{payment.PartyName} بمبلغ {payment.Amount} ({payment.Method})"
@@ -105,12 +117,22 @@ public sealed class PaymentService(
         if (request.Allocations is not { Count: > 0 } wanted)
             return [];
 
-        var partyName = request.PartyName.Trim();
-        var total = wanted.Sum(a => a.Amount);
         if (wanted.Any(a => a.Amount <= 0))
             throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص يجب أن تكون أكبر من صفر.");
+
+        // التخصيص المكرر لنفس المستند في الطلب نفسه مرفوض: لا يُقبل أن يُصرف المتبقي مرتين.
+        if (wanted.GroupBy(a => a.DocumentId).Any(g => g.Count() > 1))
+            throw new BunyanException(BunyanError.InvalidRequest,
+                "لا يُخصَّص المستند نفسه أكثر من مرة في الدفعة الواحدة.");
+
+        var total = wanted.Sum(a => a.Amount);
         if (total > request.Amount)
             throw new BunyanException(BunyanError.InvalidRequest, "مجموع التخصيصات أكبر من قيمة الدفعة.");
+
+        var partyName = request.PartyName.Trim();
+
+        // قفل صفوف المستندات أولًا: تخصيصان متزامنان على نفس المستند يتسلسلان بدل أن يتجاوزا المتبقي.
+        await db.LockAllocationTargetsAsync(wanted.Select(a => (a.Kind, a.DocumentId)), ct);
 
         var open = (await OpenDocumentsAsync(partyName, ct)).ToDictionary(d => d.DocumentId);
         var result = new List<PaymentAllocation>();
@@ -149,8 +171,11 @@ public sealed class PaymentService(
         return result;
     }
 
-    public async Task<PaymentAllocationView> UpdateAllocationAsync(Guid allocationId, long amount, CancellationToken ct = default)
-    {
+    public Task<PaymentAllocationView> UpdateAllocationAsync(Guid allocationId, long amount, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => UpdateAllocationCoreAsync(allocationId, amount, ct), ct);
+
+    private async Task<PaymentAllocationView> UpdateAllocationCoreAsync(Guid allocationId, long amount, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var allocation = await db.PaymentAllocations
@@ -158,6 +183,8 @@ public sealed class PaymentService(
             ?? throw new BunyanException(BunyanError.NotFound, "التخصيص غير موجود.");
         if (amount <= 0)
             throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص يجب أن تكون أكبر من صفر.");
+
+        await db.LockAllocationTargetsAsync([(allocation.Kind, allocation.DocumentRefId)], ct);
 
         var document = (await OpenDocumentsForAsync(allocation.Kind, allocation.DocumentRefId, ct))
             ?? throw new BunyanException(BunyanError.NotFound, "المستند المخصَّص غير موجود أو غير مرحّل.");
@@ -168,8 +195,14 @@ public sealed class PaymentService(
                 $"المبلغ أكبر من المتبقي على المستند ({document.Remaining + allocation.Amount}).");
 
         var payment = await db.Payments.AsNoTracking().SingleAsync(p => p.Id == allocation.PaymentId, ct);
-        if (amount > payment.Amount)
-            throw new BunyanException(BunyanError.InvalidRequest, "قيمة التخصيص أكبر من قيمة الدفعة.");
+
+        // مجموع تخصيصات الدفعة بعد التعديل لا يتجاوز قيمتها: التخصيص الواحد لا يُفحص وحده.
+        var others = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.CompanyId == CompanyId && a.PaymentId == allocation.PaymentId && a.Id != allocation.Id)
+            .SumAsync(a => a.Amount, ct);
+        if (others + amount > payment.Amount)
+            throw new BunyanException(BunyanError.InvalidRequest,
+                $"مجموع التخصيصات سيتجاوز قيمة الدفعة ({others + amount} من {payment.Amount}).");
 
         allocation.Amount = amount;
         await db.SaveChangesAsync(ct);
@@ -179,8 +212,11 @@ public sealed class PaymentService(
         return await ViewAsync(allocation, ct);
     }
 
-    public async Task ReleaseAllocationAsync(Guid allocationId, CancellationToken ct = default)
-    {
+    public Task ReleaseAllocationAsync(Guid allocationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => ReleaseAllocationCoreAsync(allocationId, ct), ct);
+
+    private async Task ReleaseAllocationCoreAsync(Guid allocationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var allocation = await db.PaymentAllocations
@@ -194,6 +230,24 @@ public sealed class PaymentService(
 
         await audit.RecordAsync(new AuditEvent(AuditAction.PaymentAllocationReleased, "Payment", paymentId,
             $"فك تخصيص بمبلغ {amount}"), ct);
+    }
+
+    /// <summary>
+    /// التحقق النهائي قبل التثبيت: مجموع التخصيصات على كل مستند — بما فيها المحفوظ الآن —
+    /// لا يتجاوز قيمته. يُقرأ من القاعدة بعد الحفظ، فالمعاملات المتزامنة تُكشف هنا.
+    /// </summary>
+    private async Task EnsureAllocationsWithinDocumentsAsync(
+        IReadOnlyList<PaymentAllocation> allocations, CancellationToken ct)
+    {
+        foreach (var documentId in allocations.Select(a => a.DocumentRefId).Distinct())
+        {
+            var kind = allocations.First(a => a.DocumentRefId == documentId).Kind;
+            var document = await OpenDocumentsForAsync(kind, documentId, ct)
+                ?? throw new BunyanException(BunyanError.InvalidRequest, "المستند المخصَّص غير موجود أو غير مرحّل.");
+            if (document.Remaining < 0)
+                throw new BunyanException(BunyanError.InvalidRequest,
+                    $"مجموع التخصيصات تجاوز قيمة المستند {document.Reference}.");
+        }
     }
 
     private async Task<PaymentAllocationView> ViewAsync(PaymentAllocation allocation, CancellationToken ct)
@@ -327,12 +381,12 @@ public sealed class PaymentService(
         var purchases = await (from invoice in db.PurchaseInvoices.AsNoTracking()
                                join supplier in db.Suppliers.AsNoTracking() on invoice.SupplierId equals supplier.Id
                                where invoice.CompanyId == CompanyId && invoice.Status == PurchaseStatus.Posted
-                               select new { supplier.Name, invoice.Total })
+                               select new { supplier.Name, Total = invoice.Total + invoice.TaxValue })
             .ToListAsync(ct);
 
         var certificates = await db.Certificates.AsNoTracking()
             .Where(c => c.CompanyId == CompanyId && c.Status == CertificateStatus.Posted && c.Kind != CertificateKind.Client)
-            .Select(c => new { c.PayeeName, c.NetValue, c.RetentionValue })
+            .Select(c => new { c.PayeeName, Net = c.NetValue + c.TaxValue, c.RetentionValue })
             .ToListAsync(ct);
 
         var payments = await db.Payments.AsNoTracking()
@@ -350,7 +404,8 @@ public sealed class PaymentService(
         return names.Select(name =>
         {
             var bought = purchases.Where(p => p.Name == name).Sum(p => p.Total);
-            var certified = certificates.Where(c => c.PayeeName == name).Sum(c => c.NetValue);
+            // المستحق هو ما قُيّد فعلًا في حساب الدائنين: الصافي + الضريبة، والمحتجز يُعرض منفصلًا.
+            var certified = certificates.Where(c => c.PayeeName == name).Sum(c => c.Net);
             var retention = certificates.Where(c => c.PayeeName == name).Sum(c => c.RetentionValue);
             var paid = payments.Where(p => p.PartyName == name).Sum(p => p.Amount);
             return new PayeeBalanceView(name, bought, certified, paid, bought + certified - paid, retention);

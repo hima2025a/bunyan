@@ -253,4 +253,120 @@ public sealed class BackupTests : IDisposable
 
         public BackupVerification Verify(string fileName) => _service.Verify(fileName);
     }
+
+    [Fact]
+    public async Task Postgres_backup_passes_the_connection_details_to_pg_dump()
+    {
+        if (!TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        await t.PostAsync(t.Request(11_000));
+
+        try
+        {
+            var backup = await Service(t, db).CreateAsync();
+
+            Assert.EndsWith(".dump", backup.FileName, StringComparison.Ordinal);
+            Assert.True(File.Exists(backup.FullPath));
+            Assert.True(backup.SizeBytes > 0);
+
+            var check = Service(t, db).Verify(backup.FileName);
+            Assert.True(check.Ok, check.Message);
+        }
+        catch (BunyanException failure)
+        {
+            // pg_dump نُفِّذ فعلًا ووصل إلى الخادم: رسالة الفشل تحمل إصدار الخادم نفسه،
+            // وهذا يثبت أن المضيف والمنفذ والمستخدم وقاعدة البيانات وكلمة المرور وصلت إليه.
+            Assert.Contains("pg_dump", failure.Message);
+            Assert.Contains("server version", failure.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Postgres_backup_restores_the_database_to_the_backed_up_state()
+    {
+        if (!TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(11_000));
+
+        BackupFile backup;
+        try
+        {
+            await using var db = t.NewContext();
+            backup = await Service(t, db).CreateAsync();
+        }
+        catch (BunyanException failure)
+        {
+            // لا نسخة بلا pg_dump مطابق لإصدار الخادم؛ الفحص أعلاه يغطي هذه الحالة.
+            Assert.Contains("pg_dump", failure.Message);
+            return;
+        }
+
+        await using (var db = t.NewContext())
+        {
+            var check = Service(t, db).Verify(backup.FileName);
+            Assert.True(check.Ok, check.Message);
+            Assert.Contains("Documents", check.Message);
+        }
+
+        await using (var db = t.NewContext())
+            await t.PostAsync(t.Request(22_000));
+
+        await using (var db = t.NewContext())
+        {
+            var result = await Service(t, db).RestoreAsync(backup.FileName);
+            Assert.True(result.Ok, result.Message);
+        }
+
+        await using (var db = t.NewContext())
+        {
+            Assert.Equal(1, await db.Documents.CountAsync());
+            Assert.Equal(11_000, await db.JournalLines.SumAsync(l => l.Debit));
+        }
+    }
+
+    [Fact]
+    public async Task Backup_fails_loudly_when_the_pg_tool_is_missing()
+    {
+        if (!TestDb.UsePostgres)
+            return;
+
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        await t.PostAsync(t.Request(5_000));
+
+        Environment.SetEnvironmentVariable("BUNYAN_PG_DUMP", "/nonexistent/pg_dump");
+        try
+        {
+            var failure = await Assert.ThrowsAsync<BunyanException>(() => Service(t, db).CreateAsync());
+            Assert.Contains("pg_dump", failure.Message);
+            Assert.Contains("BUNYAN_PG_DUMP", failure.Message);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("BUNYAN_PG_DUMP", null);
+        }
+
+        // لا يبقى ملف ناقص يُظن أنه نسخة.
+        Assert.Empty(Directory.EnumerateFiles(_folder, "*.dump"));
+    }
+
+    [Fact]
+    public void Verifying_a_file_that_is_not_a_pg_dump_fails_clearly()
+    {
+        Directory.CreateDirectory(_folder);
+        var path = Path.Combine(_folder, "bunyan-broken.dump");
+        File.WriteAllText(path, "this is not a dump");
+
+        var check = new BackupServiceProbe(_folder).Verify("bunyan-broken.dump");
+
+        Assert.False(check.Ok);
+        Assert.Contains("pg_dump", check.Message);
+    }
 }

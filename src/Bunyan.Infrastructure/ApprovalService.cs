@@ -21,8 +21,11 @@ public sealed class ApprovalService(
         return View(await LoadPolicyAsync(ct));
     }
 
-    public async Task<ApprovalPolicyView> SavePolicyAsync(SaveApprovalPolicyRequest request, CancellationToken ct = default)
-    {
+    public Task<ApprovalPolicyView> SavePolicyAsync(SaveApprovalPolicyRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => SavePolicyCoreAsync(request, ct), ct);
+
+    private async Task<ApprovalPolicyView> SavePolicyCoreAsync(SaveApprovalPolicyRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (request.PurchaseThreshold < 0 || request.CertificateThreshold < 0)
@@ -43,8 +46,11 @@ public sealed class ApprovalService(
         return View(policy);
     }
 
-    public async Task<PurchaseInvoiceDetail> ApprovePurchaseAsync(Guid invoiceId, CancellationToken ct = default)
-    {
+    public Task<PurchaseInvoiceDetail> ApprovePurchaseAsync(Guid invoiceId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => ApprovePurchaseCoreAsync(invoiceId, ct), ct);
+
+    private async Task<PurchaseInvoiceDetail> ApprovePurchaseCoreAsync(Guid invoiceId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ApproveDocuments);
 
         var invoice = await LoadInvoiceAsync(invoiceId, ct);
@@ -71,8 +77,11 @@ public sealed class ApprovalService(
         return await DetailAsync(invoice, ct);
     }
 
-    public async Task<PurchaseInvoiceDetail> RejectPurchaseAsync(Guid invoiceId, string reason, CancellationToken ct = default)
-    {
+    public Task<PurchaseInvoiceDetail> RejectPurchaseAsync(Guid invoiceId, string reason, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => RejectPurchaseCoreAsync(invoiceId, reason, ct), ct);
+
+    private async Task<PurchaseInvoiceDetail> RejectPurchaseCoreAsync(Guid invoiceId, string reason, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ApproveDocuments);
 
         if (string.IsNullOrWhiteSpace(reason))

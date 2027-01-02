@@ -53,6 +53,7 @@ builder.Services.AddDataProtection();
 builder.Services.AddSingleton(SessionLifetimeFrom(builder.Configuration));
 builder.Services.AddSingleton<SessionCookie>();
 builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddScoped<ISessionValidator, SessionValidationService>();
 
 var app = builder.Build();
 
@@ -61,9 +62,36 @@ DatabaseStatus status;
 await using (var db = new BunyanDbContext(dbOptions))
     status = await DatabaseBootstrapper.InitializeAsync(db);
 
-app.Logger.LogInformation("BUNYAN API اتصال: {Connection}", settings.ConnectionString);
+// لا تُكتب سلسلة الاتصال في السجل: تحمل كلمة مرور القاعدة. يُسجَّل المزوّد وأرقام الحالة فقط.
 app.Logger.LogInformation("BUNYAN API: {Provider} | مستندات {Documents} | قيود {Entries} | Migrations {Migrations}",
     status.Provider, status.Documents, status.JournalEntries, status.AppliedMigrations);
+
+// معالج أخطاء واحد لكل الطلبات: المصادقة والصلاحيات ترجع 401 و403 لا 500،
+// وأي خطأ غير متوقع يرجع 500 برسالة عامة، والتفاصيل في السجل فقط.
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (BunyanException failure) when (!context.Response.HasStarted)
+    {
+        context.Response.Clear();
+        context.Response.StatusCode = StatusOf(failure.Error);
+        await context.Response.WriteAsJsonAsync(new { error = failure.Error.ToString(), message = failure.Message });
+    }
+    catch (Exception exception) when (!context.Response.HasStarted)
+    {
+        app.Logger.LogError(exception, "خطأ غير متوقع في {Path}", context.Request.Path);
+        context.Response.Clear();
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "InternalError",
+            message = "حدث خطأ غير متوقع. لم يُنفَّذ الطلب.",
+        });
+    }
+});
 
 // الجلسة: تُقرأ من الكوكي الموقّع في كل طلب، وتُبنى منها هوية الطلب.
 app.Use(async (context, next) =>
@@ -71,13 +99,32 @@ app.Use(async (context, next) =>
     var cookie = context.RequestServices.GetRequiredService<SessionCookie>();
     if (cookie.TryRead(context, out var ticket) && ticket is not null)
     {
-        var session = context.RequestServices.GetRequiredService<UserSession>();
-        session.SignIn(
-            new AppUser { Id = ticket.UserId, CompanyId = ticket.CompanyId, DisplayName = ticket.DisplayName },
-            (Permission)ticket.Permissions);
+        // الجلسة تُتحقق من القاعدة في كل طلب: مستخدم نشط، وبصمة أمان مطابقة، وصلاحيات الدور الحالية.
+        var validator = context.RequestServices.GetRequiredService<ISessionValidator>();
+        var check = await validator.ValidateAsync(
+            ticket.UserId, ticket.CompanyId, ticket.SecurityStamp, context.RequestAborted);
 
-        // تجديد انزلاقي: الجلسة النشطة تُمدَّد، والخاملة تنتهي عند حدها.
-        cookie.Touch(context, ticket);
+        if (check is null)
+        {
+            cookie.Clear(context);
+            context.Items[SessionCookie.ExpiredItemKey] = true;
+        }
+        else
+        {
+            var session = context.RequestServices.GetRequiredService<UserSession>();
+            session.SignIn(
+                new AppUser { Id = check.UserId, CompanyId = check.CompanyId, DisplayName = check.DisplayName },
+                check.Permissions);
+
+            // تجديد انزلاقي، وتحديث الكوكي بالصلاحيات الحالية فلا تبقى فيها صلاحية قديمة.
+            var refreshed = ticket with
+            {
+                Permissions = (int)check.Permissions,
+                DisplayName = check.DisplayName,
+            };
+            cookie.Touch(context, refreshed,
+                force: refreshed.Permissions != ticket.Permissions || refreshed.DisplayName != ticket.DisplayName);
+        }
     }
 
     await next();
@@ -112,6 +159,17 @@ app.Use(async (context, next) =>
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
+
+static int StatusOf(BunyanError error) => error switch
+{
+    BunyanError.NotAuthenticated or BunyanError.InvalidCredentials or BunyanError.AccountLocked
+        or BunyanError.AccountInactive => StatusCodes.Status401Unauthorized,
+    BunyanError.NotAuthorized => StatusCodes.Status403Forbidden,
+    BunyanError.NotFound => StatusCodes.Status404NotFound,
+    BunyanError.CompanyMismatch or BunyanError.ProjectMismatch or BunyanError.ProjectClosed
+        or BunyanError.DuplicateOperation or BunyanError.AlreadyCancelled => StatusCodes.Status409Conflict,
+    _ => StatusCodes.Status400BadRequest,
+};
 
 static IResult Problem(BunyanException failure) => failure.Error switch
 {

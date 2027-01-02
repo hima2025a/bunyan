@@ -29,8 +29,11 @@ public sealed class StoreService(
             .ToListAsync(ct);
     }
 
-    public async Task<StoreItemView> CreateItemAsync(CreateStoreItemRequest request, CancellationToken ct = default)
-    {
+    public Task<StoreItemView> CreateItemAsync(CreateStoreItemRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateItemCoreAsync(request, ct), ct);
+
+    private async Task<StoreItemView> CreateItemCoreAsync(CreateStoreItemRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name))
@@ -88,8 +91,11 @@ public sealed class StoreService(
         return await ToDetailAsync(document, ct);
     }
 
-    public async Task<StoreDocumentDetail> CreateAsync(CreateStoreDocumentRequest request, CancellationToken ct = default)
-    {
+    public Task<StoreDocumentDetail> CreateAsync(CreateStoreDocumentRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, ct), ct);
+
+    private async Task<StoreDocumentDetail> CreateCoreAsync(CreateStoreDocumentRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         var items = await db.StoreItems.AsNoTracking()
@@ -147,8 +153,11 @@ public sealed class StoreService(
         return await ToDetailAsync(document, ct);
     }
 
-    public async Task<StoreDocumentDetail> PostAsync(Guid documentId, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<StoreDocumentDetail> PostAsync(Guid documentId, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => PostCoreAsync(documentId, operationId, ct), ct);
+
+    private async Task<StoreDocumentDetail> PostCoreAsync(Guid documentId, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var document = await db.StoreDocuments.Include(d => d.Lines)

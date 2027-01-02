@@ -22,11 +22,14 @@ public sealed class PostingService(
         Validate(request);
         var hash = Hash(request);
 
+        // لو كان المستدعي فتح معاملة (مستند + قيد + تدقيق معًا) نُكمل داخلها ولا نفتح ثانية.
+        var ownsTransaction = db.Database.CurrentTransaction is null;
+
         try
         {
-            return await PostInTransactionAsync(request, hash, ct);
+            return await PostInTransactionAsync(request, hash, ownsTransaction, ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException) when (ownsTransaction)
         {
             // المعاملة أُغلقت قبل الوصول إلى هنا (Savepoint أو Rollback)، فالقاعدة كما كانت.
             // طلب متزامن بنفس OperationId سبقنا: نُعيد نتيجته بدل الخطأ.
@@ -38,9 +41,9 @@ public sealed class PostingService(
     }
 
     private async Task<Document> PostInTransactionAsync(
-        PostingRequest request, string hash, CancellationToken ct)
+        PostingRequest request, string hash, bool ownsTransaction, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = ownsTransaction ? await db.Database.BeginTransactionAsync(ct) : null;
 
         if (await FindAsync(request, ct) is { } existing)
             return SameOrThrow(existing, hash);
@@ -88,7 +91,9 @@ public sealed class PostingService(
         await audit.RecordAsync(new AuditEvent(AuditAction.DocumentPosted, "Document", document.Id,
             $"نوع {document.DocType} رقم {document.Number} بتاريخ {document.DocDate:yyyy-MM-dd} بمبلغ {request.Lines.Sum(l => l.Debit)}"), ct);
 
-        await tx.CommitAsync(ct);
+        if (tx is not null)
+            await tx.CommitAsync(ct);
+
         return document;
     }
 

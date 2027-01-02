@@ -58,6 +58,12 @@ public sealed class RoleManagementService(
 
         var previous = role.Permissions;
         role.Permissions = permissions;
+
+        // صلاحيات الدور تغيّرت: بصمة أمان جديدة لكل أصحابه، فلا تبقى جلسة قائمة بصلاحية قديمة.
+        var members = await db.Users.Where(u => u.CompanyId == CompanyId && u.RoleId == role.Id).ToListAsync(ct);
+        foreach (var member in members)
+            member.SecurityStamp = Guid.CreateVersion7();
+
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(new AuditEvent(AuditAction.RoleUpdated, "Role", role.Id,
             $"{role.Name}: {previous} -> {permissions}"), ct);

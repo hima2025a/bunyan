@@ -16,10 +16,11 @@ public sealed record AuthResult(
     Guid? CompanyId,
     string DisplayName,
     Permission Permissions,
-    AuthFailure? Failure)
+    AuthFailure? Failure,
+    Guid SecurityStamp = default)
 {
     public static AuthResult Ok(AppUser user, Permission permissions) =>
-        new(true, user.Id, user.CompanyId, user.DisplayName, permissions, null);
+        new(true, user.Id, user.CompanyId, user.DisplayName, permissions, null, user.SecurityStamp);
 
     public static AuthResult Fail(AuthFailure failure) =>
         new(false, null, null, "", Permission.None, failure);
@@ -87,4 +88,17 @@ public interface ISetupService
 public interface IAuthorizer
 {
     void Ensure(Permission permission);
+}
+
+/// <summary>جلسة قائمة بعد التحقق من القاعدة: الصلاحيات الحالية للدور، والاسم المعروض.</summary>
+public sealed record SessionCheck(Guid UserId, Guid CompanyId, Permission Permissions, string DisplayName);
+
+/// <summary>
+/// يتحقق من جلسة قائمة أمام القاعدة في كل طلب: المستخدم ما زال نشطًا، وبصمة الأمان لم تتغيّر،
+/// والصلاحيات تُقرأ من دوره الحالي. تعطيل مستخدم أو تغيير كلمة مروره أو دوره يُبطل جلساته القائمة،
+/// ولا تُستخدم صلاحية قديمة محفوظة في الكوكي.
+/// </summary>
+public interface ISessionValidator
+{
+    Task<SessionCheck?> ValidateAsync(Guid userId, Guid companyId, Guid securityStamp, CancellationToken ct = default);
 }

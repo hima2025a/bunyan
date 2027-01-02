@@ -29,8 +29,11 @@ public sealed class PurchaseService(
             .ToListAsync(ct);
     }
 
-    public async Task<SupplierView> CreateSupplierAsync(CreateSupplierRequest request, CancellationToken ct = default)
-    {
+    public Task<SupplierView> CreateSupplierAsync(CreateSupplierRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateSupplierCoreAsync(request, ct), ct);
+
+    private async Task<SupplierView> CreateSupplierCoreAsync(CreateSupplierRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name))
@@ -93,8 +96,11 @@ public sealed class PurchaseService(
         return await ToDetailAsync(invoice, ct);
     }
 
-    public async Task<PurchaseInvoiceDetail> CreateAsync(CreatePurchaseRequest request, CancellationToken ct = default)
-    {
+    public Task<PurchaseInvoiceDetail> CreateAsync(CreatePurchaseRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, ct), ct);
+
+    private async Task<PurchaseInvoiceDetail> CreateCoreAsync(CreatePurchaseRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         var supplier = await db.Suppliers.AsNoTracking()
@@ -147,8 +153,11 @@ public sealed class PurchaseService(
         return await ToDetailAsync(invoice, ct);
     }
 
-    public async Task<PurchaseInvoiceDetail> PostAsync(Guid invoiceId, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<PurchaseInvoiceDetail> PostAsync(Guid invoiceId, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => PostCoreAsync(invoiceId, operationId, ct), ct);
+
+    private async Task<PurchaseInvoiceDetail> PostCoreAsync(Guid invoiceId, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var invoice = await db.PurchaseInvoices.Include(i => i.Lines)

@@ -1,4 +1,5 @@
 using Bunyan.Application;
+using Bunyan.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bunyan.Infrastructure;
@@ -28,6 +29,24 @@ internal static class DbContextLocks
             p => p.CompanyId == companyId && p.Year == date.Year && p.Month == date.Month && !p.IsClosed, ct);
         if (!open)
             throw new BunyanException(BunyanError.PeriodNotOpen, $"الفترة {date.Month}/{date.Year} غير مفتوحة.");
+    }
+
+    /// <summary>
+    /// يقفل صف المستند المخصَّص (مستخلص أو فاتورة مشتريات) حتى نهاية المعاملة على PostgreSQL،
+    /// فلا يقرأ تخصيصان متزامنان نفس المتبقي ويصرفانه مرتين. SQLite يسمح بكاتب واحد فقط.
+    /// </summary>
+    public static async Task LockAllocationTargetsAsync(
+        this BunyanDbContext db, IEnumerable<(PaymentDocumentKind Kind, Guid DocumentId)> targets, CancellationToken ct)
+    {
+        if (!db.IsPostgres())
+            return;
+
+        foreach (var (kind, documentId) in targets.Distinct())
+        {
+            var table = kind == PaymentDocumentKind.Certificate ? "Certificates" : "PurchaseInvoices";
+            await db.Database.ExecuteSqlRawAsync(
+                $"SELECT 1 FROM \"{table}\" WHERE \"Id\" = {{0}} FOR UPDATE", new object[] { documentId }, ct);
+        }
     }
 
     public static async Task LockDocumentAsync(

@@ -21,7 +21,7 @@ public interface IBackupService
 
     /// <summary>
     /// يستعيد من نسخة احتياطية: يفحصها، يأخذ نسخة أمان من الحالة الحالية، ثم يستبدل القاعدة.
-    /// الاستعادة الحالية مدعومة لمزوّد SQLite (جهاز المستخدم)، ولـPostgreSQL تُطلب الأدوات اليدوية.
+    /// SQLite: استبدال ملف القاعدة. PostgreSQL: pg_restore --clean على نفس القاعدة، بنفس بيانات الاتصال.
     /// </summary>
     Task<BackupVerification> RestoreAsync(string fileName, CancellationToken ct = default);
 }

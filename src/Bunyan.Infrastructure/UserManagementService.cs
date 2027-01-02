@@ -110,6 +110,8 @@ public sealed class UserManagementService(
         }
 
         user.IsActive = isActive;
+        // بصمة جديدة: كل جلسة قائمة لهذا المستخدم تنتهي فورًا، فلا يعمل بكوكي قديم بعد التعطيل.
+        user.SecurityStamp = Guid.CreateVersion7();
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(new AuditEvent(
             isActive ? AuditAction.UserActivated : AuditAction.UserDeactivated, "User", user.Id, user.UserName), ct);
@@ -127,6 +129,8 @@ public sealed class UserManagementService(
             await EnsureNotLastAdministratorAsync(user, ct);
 
         user.RoleId = role.Id;
+        // الدور تغيّر: الجلسات القائمة تُبطل، فلا تبقى صلاحيات الدور القديم في كوكي قديم.
+        user.SecurityStamp = Guid.CreateVersion7();
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(new AuditEvent(AuditAction.UserRoleChanged, "User", user.Id,
             $"{user.UserName} -> {role.Name}"), ct);

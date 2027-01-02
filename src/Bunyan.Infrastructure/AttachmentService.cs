@@ -68,7 +68,17 @@ public sealed class AttachmentService(BunyanDbContext db, IUserContext session, 
         await File.WriteAllBytesAsync(full, buffer.ToArray(), ct);
 
         db.Attachments.Add(attachment);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // فشل الحفظ: يُحذف الملف فورًا، فلا يبقى ملف يتيم على القرص بلا سجل في القاعدة.
+            TryDeleteFile(full);
+            db.ChangeTracker.Clear();
+            throw;
+        }
 
         await audit.RecordAsync(new AuditEvent(AuditAction.AttachmentUploaded, entityType, entityId,
             $"{safeName} ({buffer.Length} بايت)"), ct);
@@ -114,11 +124,38 @@ public sealed class AttachmentService(BunyanDbContext db, IUserContext session, 
             ?? throw new BunyanException(BunyanError.NotFound, "المرفق غير موجود.");
 
         var full = Path.Combine(Folder, attachment.StorageKey);
-        db.Attachments.Remove(attachment);
-        await db.SaveChangesAsync(ct);
 
+        // الملف يُنقل جانبًا أولًا: لو فشل الحفظ أُعيد مكانه، فلا يبقى سجل بلا ملف ولا ملف بلا سجل.
+        var parked = full + ".deleting";
+        var parkedOk = false;
         if (File.Exists(full))
-            File.Delete(full);
+        {
+            try
+            {
+                File.Move(full, parked, overwrite: true);
+                parkedOk = true;
+            }
+            catch (IOException)
+            {
+                parkedOk = false;
+            }
+        }
+
+        db.Attachments.Remove(attachment);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            if (parkedOk && !File.Exists(full))
+                File.Move(parked, full, overwrite: true);
+            db.ChangeTracker.Clear();
+            throw;
+        }
+
+        if (parkedOk)
+            TryDeleteFile(parked);
 
         await audit.RecordAsync(new AuditEvent(AuditAction.AttachmentDeleted, attachment.EntityType,
             attachment.EntityId, attachment.FileName), ct);
@@ -136,6 +173,19 @@ public sealed class AttachmentService(BunyanDbContext db, IUserContext session, 
 
         if (!exists)
             throw new BunyanException(BunyanError.NotFound, "المستند المرفق به غير موجود.");
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // ملف مقفول مؤقتًا: يبقى على القرص، لكن السجل لم يُحفظ فالمستخدم لا يراه.
+        }
     }
 
     private static AttachmentView View(Attachment a) =>

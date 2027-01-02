@@ -29,8 +29,11 @@ public sealed class PayrollService(
             .ToListAsync(ct);
     }
 
-    public async Task<EmployeeView> CreateEmployeeAsync(CreateEmployeeRequest request, CancellationToken ct = default)
-    {
+    public Task<EmployeeView> CreateEmployeeAsync(CreateEmployeeRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateEmployeeCoreAsync(request, ct), ct);
+
+    private async Task<EmployeeView> CreateEmployeeCoreAsync(CreateEmployeeRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name))
@@ -84,8 +87,11 @@ public sealed class PayrollService(
         return await ToDetailAsync(run, ct);
     }
 
-    public async Task<PayrollRunDetail> CreateRunAsync(CreatePayrollRequest request, CancellationToken ct = default)
-    {
+    public Task<PayrollRunDetail> CreateRunAsync(CreatePayrollRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateRunCoreAsync(request, ct), ct);
+
+    private async Task<PayrollRunDetail> CreateRunCoreAsync(CreatePayrollRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (await db.PayrollRuns.AnyAsync(r => r.CompanyId == CompanyId && r.Year == request.Year && r.Month == request.Month, ct))
@@ -140,8 +146,11 @@ public sealed class PayrollService(
         return await ToDetailAsync(run, ct);
     }
 
-    public async Task<PayrollRunDetail> PostAsync(Guid runId, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<PayrollRunDetail> PostAsync(Guid runId, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => PostCoreAsync(runId, operationId, ct), ct);
+
+    private async Task<PayrollRunDetail> PostCoreAsync(Guid runId, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var run = await db.PayrollRuns.Include(r => r.Lines)

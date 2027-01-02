@@ -52,8 +52,11 @@ public sealed class ExpenseService(
             .ToList();
     }
 
-    public async Task<ExpenseView> CreateAsync(CreateExpenseRequest request, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<ExpenseView> CreateAsync(CreateExpenseRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, operationId, ct), ct);
+
+    private async Task<ExpenseView> CreateCoreAsync(CreateExpenseRequest request, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var problems = ExpenseRules.Check(request.Description, request.Amount, request.ExpenseDate);
@@ -80,6 +83,12 @@ public sealed class ExpenseService(
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, request.Method == PaymentMethod.Cash ? "EXPCASH" : "EXPBANK",
             request.ExpenseDate, operationId, request.ProjectId, lines), ct);
+
+        // إعادة إرسال نفس الطلب: المصروف موجود للمستند نفسه، فلا يُسجَّل مرتين.
+        if (await db.Expenses.AsNoTracking()
+                .SingleOrDefaultAsync(e => e.CompanyId == CompanyId && e.DocumentId == document.Id, ct) is { } existing)
+            return new ExpenseView(existing.Id, existing.ProjectId, null, existing.Category, existing.ExpenseDate,
+                existing.Description, existing.Amount, existing.Method, existing.Reference, existing.DocumentId);
 
         var expense = new Expense
         {

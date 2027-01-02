@@ -58,8 +58,11 @@ public sealed class FinanceMovementService(
             .ToList();
     }
 
-    public async Task<FinanceMovementView> CreateAsync(CreateMovementRequest request, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<FinanceMovementView> CreateAsync(CreateMovementRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, operationId, ct), ct);
+
+    private async Task<FinanceMovementView> CreateCoreAsync(CreateMovementRequest request, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var project = await db.Projects.AsNoTracking()
@@ -77,6 +80,12 @@ public sealed class FinanceMovementService(
 
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, DocumentType(request.Type), request.MovementDate, operationId, project.Id, lines), ct);
+
+        // إعادة إرسال نفس الطلب: الحركة موجودة للمستند نفسه، فلا تُسجَّل مرتين.
+        if (await db.FinanceMovements.AsNoTracking()
+                .SingleOrDefaultAsync(m => m.CompanyId == CompanyId && m.DocumentId == document.Id, ct) is { } existing)
+            return new FinanceMovementView(existing.Id, existing.ProjectId, project.Code, project.Name, existing.Type,
+                existing.PartyName, existing.MovementDate, existing.Amount, existing.Notes, existing.DocumentId);
 
         var movement = new FinanceMovement
         {

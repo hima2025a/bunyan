@@ -104,6 +104,64 @@ public sealed class PaymentAllocationTests
 
         Assert.Equal(BunyanError.InvalidRequest, failure.Error);
     }
+
+    [Fact]
+    public async Task The_same_document_cannot_be_allocated_twice_in_one_payment()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var (projectId, certificateId) = await SubcontractorCertificateAsync(t, db, "مقاول التكرار", 500_00L);
+
+        var failure = await Assert.ThrowsAsync<BunyanException>(() => Payments(t, db).CreateAsync(
+            new CreatePaymentRequest("مقاول التكرار", projectId, new DateOnly(2027, 2, 1), 300_00L,
+                PaymentMethod.Cash, null, null,
+                [
+                    new PaymentAllocationInput(certificateId, PaymentDocumentKind.Certificate, 150_00L),
+                    new PaymentAllocationInput(certificateId, PaymentDocumentKind.Certificate, 150_00L),
+                ]),
+            Guid.CreateVersion7()));
+
+        Assert.Equal(BunyanError.InvalidRequest, failure.Error);
+        Assert.Contains("أكثر من مرة", failure.Message);
+
+        await using var probe = t.NewContext();
+        Assert.Equal(0, await probe.PaymentAllocations.CountAsync());
+        Assert.Equal(0, await probe.Payments.CountAsync());
+    }
+
+
+    [Fact]
+    public async Task Two_concurrent_payments_never_allocate_more_than_the_document_total()
+    {
+        await using var t = await TestDb.CreateAsync();
+        Guid projectId;
+        Guid certificateId;
+        await using (var db = t.NewContext())
+            (projectId, certificateId) = await SubcontractorCertificateAsync(t, db, "مقاول التزامن", 500_00L);
+
+        // دفعتان متزامنتان، كل واحدة تخصّص ٤٠٠ على نفس المستند (٥٠٠): لا يجوز أن تنجحا معًا.
+        async Task AttemptAsync()
+        {
+            await using var db = t.NewContext();
+            await Payments(t, db).CreateAsync(new CreatePaymentRequest(
+                "مقاول التزامن", projectId, new DateOnly(2027, 2, 1), 400_00L, PaymentMethod.Cash, null, null,
+                [new PaymentAllocationInput(certificateId, PaymentDocumentKind.Certificate, 400_00L)]),
+                Guid.CreateVersion7());
+        }
+
+        var outcomes = await Task.WhenAll(
+            Task.Run(async () => { try { await AttemptAsync(); return "ok"; } catch (Exception e) { return e.GetType().Name; } }),
+            Task.Run(async () => { try { await AttemptAsync(); return "ok"; } catch (Exception e) { return e.GetType().Name; } }));
+
+        await using var probe = t.NewContext();
+        var allocated = await probe.PaymentAllocations
+            .Where(a => a.DocumentRefId == certificateId)
+            .SumAsync(a => a.Amount);
+
+        // القاعدة: لا يتجاوز مجموع التخصيصات قيمة المستند، مهما كان ترتيب الفوز.
+        Assert.True(allocated <= 500_00L, $"تجاوز التخصيص قيمة المستند: {allocated}");
+        Assert.Contains("ok", outcomes);
+    }
 }
 
 /// <summary>تعديل تخصيص قائم وفكّه: بعد الفك يمكن إلغاء المستند، وقبل الفك يُرفض الإلغاء.</summary>
@@ -195,5 +253,24 @@ public sealed class AllocationEditAndReleaseTests
         var cancelled = await Cancellations(t, db).CancelCertificateAsync(
             certificateId, new CancelBusinessDocumentRequest(new DateOnly(2027, 2, 10), "إلغاء بعد الفك"));
         Assert.Equal(CertificateStatus.Cancelled, cancelled.Status);
+    }
+
+    [Fact]
+    public async Task Updating_one_allocation_cannot_push_the_payment_total_over_its_amount()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var (_, paymentId) = await SetupAsync(t, db);
+
+        // الدفعة ٣٠٠ والتخصيص ٢٠٠: تعديله إلى ٤٠٠ يتجاوز الدفعة نفسها وإن كان المستند يحتمل.
+        var allocation = (await Payments(t, db).AllocationsAsync(paymentId)).Single();
+        var failure = await Assert.ThrowsAsync<BunyanException>(() =>
+            Payments(t, db).UpdateAllocationAsync(allocation.Id, 400_00L));
+
+        Assert.Equal(BunyanError.InvalidRequest, failure.Error);
+        Assert.Contains("قيمة الدفعة", failure.Message);
+
+        var unchanged = (await Payments(t, db).AllocationsAsync(paymentId)).Single();
+        Assert.Equal(allocation.Amount, unchanged.Amount);
     }
 }

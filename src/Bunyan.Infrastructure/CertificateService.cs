@@ -65,8 +65,11 @@ public sealed class CertificateService(
         return ToDetail(certificate, project);
     }
 
-    public async Task<CertificateDetail> CreateAsync(CreateCertificateRequest request, CancellationToken ct = default)
-    {
+    public Task<CertificateDetail> CreateAsync(CreateCertificateRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, ct), ct);
+
+    private async Task<CertificateDetail> CreateCoreAsync(CreateCertificateRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         var project = await db.Projects.AsNoTracking()
@@ -126,8 +129,11 @@ public sealed class CertificateService(
         return ToDetail(certificate, project);
     }
 
-    public async Task<CertificateDetail> UpdateAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default)
-    {
+    public Task<CertificateDetail> UpdateAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => UpdateCoreAsync(certificateId, request, ct), ct);
+
+    private async Task<CertificateDetail> UpdateCoreAsync(Guid certificateId, UpdateCertificateRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         var certificate = await LoadAsync(certificateId, tracking: true, ct);
@@ -164,8 +170,11 @@ public sealed class CertificateService(
         return ToDetail(certificate, project);
     }
 
-    public async Task<CertificateDetail> ApproveAsync(Guid certificateId, CancellationToken ct = default)
-    {
+    public Task<CertificateDetail> ApproveAsync(Guid certificateId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => ApproveCoreAsync(certificateId, ct), ct);
+
+    private async Task<CertificateDetail> ApproveCoreAsync(Guid certificateId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         var certificate = await LoadAsync(certificateId, tracking: true, ct);
@@ -186,8 +195,11 @@ public sealed class CertificateService(
         return ToDetail(certificate, project);
     }
 
-    public async Task<CertificateDetail> PostAsync(Guid certificateId, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<CertificateDetail> PostAsync(Guid certificateId, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => PostCoreAsync(certificateId, operationId, ct), ct);
+
+    private async Task<CertificateDetail> PostCoreAsync(Guid certificateId, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var certificate = await LoadAsync(certificateId, tracking: true, ct);

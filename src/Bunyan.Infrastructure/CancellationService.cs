@@ -21,11 +21,13 @@ public sealed class CancellationService(
         if (string.IsNullOrWhiteSpace(request.Reason))
             throw new BunyanException(BunyanError.InvalidRequest, "سبب الإلغاء مطلوب.");
 
+        var ownsTransaction = db.Database.CurrentTransaction is null;
+
         try
         {
-            return await CancelInTransactionAsync(request, ct);
+            return await CancelInTransactionAsync(request, ownsTransaction, ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException) when (ownsTransaction)
         {
             // المعاملة أُغلقت قبل الوصول إلى هنا، فلا قيد عكسي ولا تغيير حالة محفوظ.
             db.ChangeTracker.Clear();
@@ -38,9 +40,10 @@ public sealed class CancellationService(
         }
     }
 
-    private async Task<Document> CancelInTransactionAsync(CancellationRequest request, CancellationToken ct)
+    private async Task<Document> CancelInTransactionAsync(
+        CancellationRequest request, bool ownsTransaction, CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = ownsTransaction ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.LockDocumentAsync(request.CompanyId, request.DocumentId, ct);
 
         var document = await db.Documents.SingleOrDefaultAsync(
@@ -93,7 +96,9 @@ public sealed class CancellationService(
         await audit.RecordAsync(new AuditEvent(AuditAction.DocumentCancelled, "Document", document.Id,
             $"نوع {document.DocType} رقم {document.Number} — السبب: {document.CancelReason}"), ct);
 
-        await tx.CommitAsync(ct);
+        if (tx is not null)
+            await tx.CommitAsync(ct);
+
         return document;
     }
 

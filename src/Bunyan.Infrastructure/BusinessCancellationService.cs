@@ -15,7 +15,11 @@ public sealed class BusinessCancellationService(
     private Guid CompanyId => session.CompanyId
         ?? throw new BunyanException(BunyanError.NotAuthenticated, "لا توجد شركة في الجلسة.");
 
-    public async Task<CertificateDetail> CancelCertificateAsync(
+    public Task<CertificateDetail> CancelCertificateAsync(
+        Guid certificateId, CancelBusinessDocumentRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CancelCertificateCoreAsync(certificateId, request, ct), ct);
+
+    private async Task<CertificateDetail> CancelCertificateCoreAsync(
         Guid certificateId, CancelBusinessDocumentRequest request, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.CancelDocuments);
@@ -53,7 +57,11 @@ public sealed class BusinessCancellationService(
         return ToDetail(certificate, project);
     }
 
-    public async Task<PurchaseInvoiceDetail> CancelPurchaseAsync(
+    public Task<PurchaseInvoiceDetail> CancelPurchaseAsync(
+        Guid invoiceId, CancelBusinessDocumentRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CancelPurchaseCoreAsync(invoiceId, request, ct), ct);
+
+    private async Task<PurchaseInvoiceDetail> CancelPurchaseCoreAsync(
         Guid invoiceId, CancelBusinessDocumentRequest request, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.CancelDocuments);

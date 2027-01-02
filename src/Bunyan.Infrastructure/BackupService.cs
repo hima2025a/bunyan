@@ -1,14 +1,18 @@
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Bunyan.Application;
 using Bunyan.Domain;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Bunyan.Infrastructure;
 
 /// <summary>
 /// النسخ الاحتياطي والاستعادة. ملف النسخة يُكتب في مجلد مستندات المستخدم
 /// («BUNYAN Backups» داخل المستندات) ليجده بسهولة، ويمكن تغيير المجلد من Bunyan:Backup:Folder.
-/// الاستعادة تفحص الملف أولًا وتأخذ نسخة أمان من الحالة الحالية قبل الاستبدال.
+/// النسخة لا تُعلَن ناجحة قبل فحصها: SQLite تُفحص سلامتها وجداولها، وPostgreSQL يُقرأ فهرس نسختها بـpg_restore.
+/// الاستعادة تفحص الملف أولًا وتأخذ نسخة أمان من الحالة الحالية قبل الاستبدال، على المزوّدين.
 /// </summary>
 public sealed class BackupService(BunyanDbContext db, IUserContext session, IAuthorizer authorizer, IAuditLog audit)
     : IBackupService
@@ -19,6 +23,11 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     public string Folder { get; } = BackupFolder();
+
+    private bool IsPostgres => !db.Database.IsSqlite();
+
+    /// <summary>امتداد ملف النسخة على هذا المزوّد: قاعدة SQLite كاملة، أو نسخة pg_dump المضغوطة.</summary>
+    public string Extension => IsPostgres ? ".dump" : ".db";
 
     public static string BackupFolder()
     {
@@ -46,21 +55,30 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         try
         {
             // الاسم يحمل أجزاء من الثانية، ولو تكرّر لأي سبب يُضاف رقم بدل الكتابة فوق نسخة موجودة.
-            path = UniquePath("");
-            if (db.Database.IsSqlite())
-                BackupSqlite(SqlitePath(), path);
+            path = UniquePath("", Extension);
+            if (IsPostgres)
+                await DumpPostgresAsync(path, ct);
             else
-                await BackupPostgresAsync(path, ct);
+                BackupSqlite(SqlitePath(), path);
         }
         finally
         {
             Gate.Release();
         }
 
+        // لا يُعلَن النجاح قبل الفحص: نسخة ناقصة أو فارغة تُحذف ويُقال السبب، فلا يعتمد المستخدم على ملف تالف.
+        var check = Verify(Path.GetFileName(path));
+        if (!check.Ok)
+        {
+            TryDelete(path);
+            throw new BunyanException(BunyanError.InvalidRequest,
+                $"لم تكتمل النسخة الاحتياطية: {check.Message}");
+        }
+
         var fileName = Path.GetFileName(path);
         var info = new FileInfo(path);
         await audit.RecordAsync(new AuditEvent(AuditAction.BackupCreated, "Backup", null,
-            $"{fileName} ({info.Length} بايت) في {Folder}", session.DisplayName, session.UserId, session.CompanyId), ct);
+            $"{fileName} ({info.Length} بايت) في {Folder} — {check.Message}", session.DisplayName, session.UserId, session.CompanyId), ct);
 
         return new BackupFile(fileName, path, info.Length, info.CreationTimeUtc);
     }
@@ -70,7 +88,9 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         if (!Directory.Exists(Folder))
             return [];
 
-        return Directory.EnumerateFiles(Folder, "bunyan-*.db")
+        return Directory.EnumerateFiles(Folder, "bunyan-*")
+            .Where(p => p.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
+                        || p.EndsWith(".dump", StringComparison.OrdinalIgnoreCase))
             .Select(p => new FileInfo(p))
             .OrderByDescending(f => f.Name, StringComparer.Ordinal)
             .Select(f => new BackupFile(f.Name, f.FullName, f.Length, f.CreationTimeUtc))
@@ -80,10 +100,20 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
     public BackupVerification Verify(string fileName)
     {
         var path = ResolvePath(fileName);
-        if (!File.Exists(path))
-            return new BackupVerification(false, "الملف غير موجود.", 0, 0, 0, path);
+        if (path is null || !File.Exists(path))
+            return new BackupVerification(false, "الملف غير موجود.", 0, 0, 0, path ?? fileName);
 
         var size = new FileInfo(path).Length;
+        if (size == 0)
+            return new BackupVerification(false, "الملف فارغ (٠ بايت).", 0, 0, 0, path);
+
+        return path.EndsWith(".dump", StringComparison.OrdinalIgnoreCase)
+            ? VerifyDump(path, size)
+            : VerifySqlite(path, size);
+    }
+
+    private static BackupVerification VerifySqlite(string path, long size)
+    {
         try
         {
             // Pooling=False + using: لا يبقى مقبض مفتوح على ملف النسخة، فيمكن للمستخدم حذفه أو نقله بعد الفحص.
@@ -121,36 +151,67 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         }
     }
 
+    /// <summary>فحص نسخة pg_dump: يُقرأ فهرسها بـpg_restore، فلا تُقبل نسخة اقتُطع تحميلها في المنتصف.</summary>
+    private static BackupVerification VerifyDump(string path, long size)
+    {
+        var (exit, output, error) = RunSync(PgTool("pg_restore", "BUNYAN_PG_RESTORE"), ["-l", path]);
+        if (exit != 0)
+            return new BackupVerification(false,
+                $"تعذّر قراءة نسخة pg_dump: {FirstLine(error)}", 0, 0, size, path);
+
+        var tables = Regex.Matches(output, "TABLE DATA\\s+\\S+\\s+\"([^\"]+)\"")
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (tables.Count == 0)
+            return new BackupVerification(false, "نسخة pg_dump لا تحمل أي جدول.", 0, 0, size, path);
+
+        var missing = RequiredTables.Where(t => !tables.Contains(t)).ToList();
+        if (missing.Count > 0)
+            return new BackupVerification(false,
+                $"النسخة ليست قاعدة BUNYAN: جداول مفقودة ({string.Join(", ", missing)}).", 0, 0, size, path);
+
+        return new BackupVerification(true,
+            $"نسخة pg_dump سليمة: {tables.Count} جدولًا منها Documents وJournalEntries وUsers.", 0, 0, size, path);
+    }
+
     public async Task<BackupVerification> RestoreAsync(string fileName, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ManageMasterData);
 
         var path = ResolvePath(fileName);
         var check = Verify(fileName);
-        if (!check.Ok)
+        if (!check.Ok || path is null)
             throw new BunyanException(BunyanError.InvalidRequest, $"لا يمكن الاستعادة: {check.Message}");
 
-        if (!db.Database.IsSqlite())
-            throw new BunyanException(BunyanError.InvalidRequest,
-                "استعادة PostgreSQL تُنفَّذ بأدوات PostgreSQL (pg_restore) من نسخة pg_dump، وليست من داخل النظام.");
-
-        var live = SqlitePath();
-
-        // نسخة أمان من الحالة الحالية قبل أي استبدال، فلا تضيع الحالة لو كان الملف قديمًا بالخطأ.
         Directory.CreateDirectory(Folder);
 
+        // نسخة أمان من الحالة الحالية قبل أي استبدال، فلا تضيع الحالة لو كان الملف قديمًا بالخطأ.
         await Gate.WaitAsync(ct);
         string safety;
         try
         {
-            safety = UniquePath("before-restore-");
-            BackupSqlite(live, safety);
+            safety = UniquePath("before-restore-", Extension);
+            if (IsPostgres)
+                await DumpPostgresAsync(safety, ct);
+            else
+                BackupSqlite(SqlitePath(), safety);
         }
         finally
         {
             Gate.Release();
         }
 
+        if (IsPostgres)
+        {
+            await RestorePostgresAsync(path, ct);
+            var documents = await LiveDocumentsAsync(ct);
+            await audit.RecordAsync(new AuditEvent(AuditAction.BackupRestored, "Backup", null,
+                $"استعادة PostgreSQL من {Path.GetFileName(path)}؛ نسخة الأمان {Path.GetFileName(safety)}", session.DisplayName, session.UserId, session.CompanyId), ct);
+            return check with { Message = $"تمت الاستعادة من {Path.GetFileName(path)}: {documents} مستند. نسخة الأمان: {Path.GetFileName(safety)}" };
+        }
+
+        var live = SqlitePath();
         SqliteConnection.ClearAllPools();
         File.Copy(path, live, overwrite: true);
         SqliteConnection.ClearAllPools();
@@ -180,7 +241,7 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
 
     private static void BackupSqlite(string sourcePath, string destinationPath)
     {
-        // Pooling=False على الطرفين: ملف النسخة ليس ملف قاعدة يشغّلها النظام، ولا يجوز أن يبقى مقبض عليه.
+        // Pooling=False على الطرفين: ملف النسخة ليس ملف قاعدة يشغّله النظام، ولا يجوز أن يبقى مقبض عليه.
         using var source = new SqliteConnection($"Data Source={sourcePath};Pooling=False");
         source.Open();
         using var destination = new SqliteConnection($"Data Source={destinationPath};Pooling=False");
@@ -188,54 +249,186 @@ public sealed class BackupService(BunyanDbContext db, IUserContext session, IAut
         source.BackupDatabase(destination);
     }
 
-    private static async Task BackupPostgresAsync(string path, CancellationToken ct)
+    /// <summary>
+    /// pg_dump ببيانات الاتصال نفسها التي يعمل بها النظام: المضيف والمنفذ والمستخدم وقاعدة البيانات،
+    /// وكلمة المرور في المتغيّر PGPASSWORD لا في سطر الأوامر (فلا تظهر في قائمة العمليات ولا في السجلات).
+    /// </summary>
+    private async Task DumpPostgresAsync(string path, CancellationToken ct)
     {
-        var dump = path[..^3] + ".dump";
-        var startInfo = new System.Diagnostics.ProcessStartInfo("pg_dump")
+        var connection = PostgresConnection();
+        var arguments = new List<string>
         {
-            RedirectStandardError = true, RedirectStandardOutput = true,
+            "-Fc", "--no-owner", "-f", path,
+            "-h", connection.Host,
+            "-p", connection.Port.ToString(),
+            "-U", connection.Username,
+            "-d", connection.Database,
         };
-        startInfo.ArgumentList.Add("-Fc");
-        startInfo.ArgumentList.Add("-f");
-        startInfo.ArgumentList.Add(dump);
+
+        var (exit, _, error) = await RunAsync(PgTool("pg_dump", "BUNYAN_PG_DUMP"), arguments, connection.Password, ct);
+        if (exit != 0)
+            throw new BunyanException(BunyanError.InvalidRequest, $"pg_dump فشل: {FirstLine(error)}");
+    }
+
+    /// <summary>استعادة PostgreSQL: تفرّغ الاتصالات، ثم pg_restore --clean داخل معاملة واحدة على القاعدة الحالية.</summary>
+    private async Task RestorePostgresAsync(string path, CancellationToken ct)
+    {
+        var connection = PostgresConnection();
+        NpgsqlConnection.ClearAllPools();
+        await db.Database.CloseConnectionAsync();
+
+        var arguments = new List<string>
+        {
+            "--clean", "--if-exists", "--no-owner", "--single-transaction", path,
+            "-h", connection.Host,
+            "-p", connection.Port.ToString(),
+            "-U", connection.Username,
+            "-d", connection.Database,
+        };
+
+        var (exit, _, error) = await RunAsync(PgTool("pg_restore", "BUNYAN_PG_RESTORE"), arguments, connection.Password, ct);
+        if (exit != 0)
+            throw new BunyanException(BunyanError.InvalidRequest,
+                $"pg_restore فشل: {FirstLine(error)}. نسخة الأمان محفوظة في المجلد.");
+    }
+
+    private async Task<int> LiveDocumentsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await db.Database
+                .SqlQueryRaw<int>("SELECT COUNT(*)::int AS \"Value\" FROM \"Documents\"")
+                .SingleAsync(ct);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    private NpgsqlConnectionStringBuilder PostgresConnection()
+    {
+        var connection = new NpgsqlConnectionStringBuilder(db.Database.GetConnectionString());
+        if (string.IsNullOrWhiteSpace(connection.Host))
+            throw new BunyanException(BunyanError.InvalidRequest, "سلسلة اتصال PostgreSQL لا تحمل مضيفًا.");
+        return connection;
+    }
+
+    /// <summary>أداة PostgreSQL: تُقرأ من متغيّر بيئة إن حُدِّد مسارها، وإلا من PATH.</summary>
+    private static string PgTool(string name, string variable) =>
+        Environment.GetEnvironmentVariable(variable) is { Length: > 0 } configured ? configured : name;
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunAsync(
+        string fileName, IReadOnlyList<string> arguments, string? password, CancellationToken ct)
+    {
+        var info = new ProcessStartInfo(fileName)
+        {
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments)
+            info.ArgumentList.Add(argument);
+        if (!string.IsNullOrEmpty(password))
+            info.Environment["PGPASSWORD"] = password;
+        info.Environment["PGCONNECT_TIMEOUT"] = "15";
 
         try
         {
-            using var process = System.Diagnostics.Process.Start(startInfo)
-                ?? throw new BunyanException(BunyanError.InvalidRequest, "تعذّر تشغيل pg_dump.");
-            var error = await process.StandardError.ReadToEndAsync(ct);
+            using var process = Process.Start(info)
+                ?? throw new BunyanException(BunyanError.InvalidRequest, $"تعذّر تشغيل {Path.GetFileName(fileName)}.");
+            var output = process.StandardOutput.ReadToEndAsync(ct);
+            var error = process.StandardError.ReadToEndAsync(ct);
             await process.WaitForExitAsync(ct);
-            if (process.ExitCode != 0)
-                throw new BunyanException(BunyanError.InvalidRequest,
-                    $"pg_dump فشل: {error.Trim()}. النسخ الاحتياطي لـPostgreSQL يحتاج pg_dump في المسار (PATH).");
+            return (process.ExitCode, await output, await error);
         }
         catch (System.ComponentModel.Win32Exception)
         {
             throw new BunyanException(BunyanError.InvalidRequest,
-                "النسخ الاحتياطي لـPostgreSQL يحتاج أداة pg_dump على الجهاز. للنسخ من داخل النظام استخدم مزوّد SQLite.");
+                $"الأداة {Path.GetFileName(fileName)} غير موجودة على هذا الجهاز. "
+                + "نسخ PostgreSQL واستعادته يحتاجان أدوات pg_dump وpg_restore في PATH، أو حدّد مسارهما "
+                + "بمتغيّري BUNYAN_PG_DUMP وBUNYAN_PG_RESTORE.");
         }
+    }
+
+    private static (int ExitCode, string Output, string Error) RunSync(string fileName, IReadOnlyList<string> arguments)
+    {
+        var info = new ProcessStartInfo(fileName)
+        {
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        };
+        foreach (var argument in arguments)
+            info.ArgumentList.Add(argument);
+
+        try
+        {
+            using var process = Process.Start(info)
+                ?? throw new BunyanException(BunyanError.InvalidRequest, $"تعذّر تشغيل {Path.GetFileName(fileName)}.");
+            var output = process.StandardOutput.ReadToEnd();
+            var error = process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            return (process.ExitCode, output, error);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return (-1, "", $"الأداة {Path.GetFileName(fileName)} غير موجودة على هذا الجهاز.");
+        }
+    }
+
+    private static string FirstLine(string text)
+    {
+        var line = text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
+        return string.IsNullOrEmpty(line) ? "بلا رسالة" : line;
     }
 
     /// <summary>
     /// اسم ملف جديد غير موجود: طابع زمني بالميلي ثانية، ولو وُجد نفس الاسم يُضاف عدّاد.
     /// لا يُعاد استخدام اسم ملف قائم أبدًا، فلا تُفقد نسخة سابقة بصمت.
     /// </summary>
-    private string UniquePath(string prefix)
+    private string UniquePath(string prefix, string extension)
     {
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
-        var candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}.db");
+        var candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}{extension}");
         var counter = 1;
         while (File.Exists(candidate))
-            candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}-{++counter}.db");
+            candidate = Path.Combine(Folder, $"bunyan-{prefix}{stamp}-{++counter}{extension}");
         return candidate;
     }
 
-    private string ResolvePath(string fileName)
+    /// <summary>يقبل الاسم بامتداده أو بدونه، ويعيد المسار الكامل للملف الموجود فعلًا.</summary>
+    private string? ResolvePath(string fileName)
     {
-        var name = Path.GetFileName(fileName);
-        if (!name.EndsWith(".db", StringComparison.OrdinalIgnoreCase))
-            name += ".db";
-        return Path.Combine(Folder, name);
+        var name = Path.GetFileName(fileName ?? "");
+        if (name.Length == 0)
+            return null;
+
+        if (name.EndsWith(".db", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".dump", StringComparison.OrdinalIgnoreCase))
+            return Path.Combine(Folder, name);
+
+        foreach (var extension in new[] { ".db", ".dump" })
+        {
+            var candidate = Path.Combine(Folder, name + extension);
+            if (File.Exists(candidate))
+                return candidate;
+        }
+
+        return Path.Combine(Folder, name + ".db");
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // ملف مقفول: يبقى على القرص لكنه لم يُعلَن ناجحًا.
+        }
     }
 
     private static int Count(SqliteConnection connection, string table)

@@ -25,7 +25,11 @@ public sealed class PartyOpeningService(
         return (await BuildAsync(request, ct)).Preview;
     }
 
-    public async Task<PartyOpeningPreview> PostAsync(
+    public Task<PartyOpeningPreview> PostAsync(
+        PostPartyOpeningRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => PostCoreAsync(request, operationId, ct), ct);
+
+    private async Task<PartyOpeningPreview> PostCoreAsync(
         PostPartyOpeningRequest request, Guid operationId, CancellationToken ct = default)
     {
         authorizer.Ensure(Permission.ManageMasterData);

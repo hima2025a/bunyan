@@ -11,10 +11,13 @@ namespace Bunyan.Api;
 /// </summary>
 public sealed record SessionPayload(Guid UserId, Guid CompanyId, int Permissions, string DisplayName);
 
-/// <summary>محتوى الكوكي كاملًا: هوية الجلسة + وقت الإصدار + آخر نشاط، لفرض حدود العمر.</summary>
+/// <summary>
+/// محتوى الكوكي كاملًا: هوية الجلسة + بصمة الأمان وقت الدخول + وقت الإصدار + آخر نشاط.
+/// البصمة تُقارن بالقاعدة في كل طلب، فتعطيل المستخدم أو تغيير كلمة مروره أو دوره يُبطل الكوكي.
+/// </summary>
 public sealed record SessionTicket(
     Guid UserId, Guid CompanyId, int Permissions, string DisplayName,
-    DateTime IssuedAtUtc, DateTime LastSeenUtc);
+    DateTime IssuedAtUtc, DateTime LastSeenUtc, Guid SecurityStamp = default);
 
 public sealed class SessionCookie(IDataProtectionProvider provider, SessionLifetime lifetime)
 {
@@ -28,7 +31,8 @@ public sealed class SessionCookie(IDataProtectionProvider provider, SessionLifet
             throw new InvalidOperationException("نتيجة دخول ناجحة بلا مستخدم أو شركة.");
 
         var now = nowUtc ?? DateTime.UtcNow;
-        Write(context, new SessionTicket(userId, companyId, (int)auth.Permissions, auth.DisplayName, now, now));
+        Write(context, new SessionTicket(userId, companyId, (int)auth.Permissions, auth.DisplayName, now, now,
+            auth.SecurityStamp));
     }
 
     public void Write(HttpContext context, SessionTicket ticket)
@@ -88,10 +92,10 @@ public sealed class SessionCookie(IDataProtectionProvider provider, SessionLifet
     }
 
     /// <summary>تجديد انزلاقي: تحديث آخر نشاط وإعادة كتابة الكوكي عند الحاجة.</summary>
-    public void Touch(HttpContext context, SessionTicket ticket, DateTime? nowUtc = null)
+    public void Touch(HttpContext context, SessionTicket ticket, DateTime? nowUtc = null, bool force = false)
     {
         var now = nowUtc ?? DateTime.UtcNow;
-        if (!lifetime.ShouldRenew(ticket.LastSeenUtc, now))
+        if (!force && !lifetime.ShouldRenew(ticket.LastSeenUtc, now))
             return;
 
         Write(context, ticket with { LastSeenUtc = now });

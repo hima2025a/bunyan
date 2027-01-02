@@ -249,7 +249,29 @@ export function statusName(status: number): string {
   return STATUS_NAMES[status] ?? String(status);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** معرّف عملية جديد (UUID v4) لكل إجراء يغيّر البيانات. */
+function newOperationId(): string {
+  const source = globalThis.crypto as Crypto | undefined;
+  if (source && typeof source.randomUUID === 'function') return source.randomUUID();
+
+  const bytes = new Uint8Array(16);
+  if (source && typeof source.getRandomValues === 'function') source.getRandomValues(bytes);
+  else for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function withOperationId(path: string, operationId: string): string {
+  return `${path}${path.includes('?') ? '&' : '?'}operationId=${encodeURIComponent(operationId)}`;
+}
+
+/** إعادة المحاولة التلقائية: نفس المعرّف، فلا تتكرر الدفعة أو المصروف على الخادم. */
+const RETRY_DELAYS_MS = [250, 750];
+
+async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
@@ -268,6 +290,26 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   return body as T;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase();
+  const mutating = method !== 'GET' && method !== 'HEAD';
+
+  // معرّف واحد للعملية يُثبَّت قبل أول محاولة ويُستخدم في كل إعادة محاولة،
+  // فالخادم يتعرّف على الطلب المكرر ولا ينشئ مستندًا ثانيًا.
+  const operationId = mutating ? newOperationId() : null;
+  const target = operationId ? withOperationId(path, operationId) : path;
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await send<T>(target, init);
+    } catch (error) {
+      const retryable = error instanceof ApiError ? error.status >= 500 : error instanceof TypeError;
+      if (!operationId || !retryable || attempt >= RETRY_DELAYS_MS.length) throw error;
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+    }
+  }
 }
 
 export class ApiError extends Error {

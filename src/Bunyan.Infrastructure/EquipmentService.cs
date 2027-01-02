@@ -30,8 +30,11 @@ public sealed class EquipmentService(
             .ToListAsync(ct);
     }
 
-    public async Task<EquipmentView> CreateAsync(CreateEquipmentRequest request, CancellationToken ct = default)
-    {
+    public Task<EquipmentView> CreateAsync(CreateEquipmentRequest request, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => CreateCoreAsync(request, ct), ct);
+
+    private async Task<EquipmentView> CreateCoreAsync(CreateEquipmentRequest request, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.ManageMasterData);
 
         if (string.IsNullOrWhiteSpace(request.Code) || string.IsNullOrWhiteSpace(request.Name))
@@ -76,8 +79,11 @@ public sealed class EquipmentService(
             x.usage.UsageDate, x.usage.Hours, x.usage.HourlyRate, x.usage.Amount, x.usage.DocumentId)).ToList();
     }
 
-    public async Task<EquipmentUsageView> RecordUsageAsync(CreateEquipmentUsageRequest request, Guid operationId, CancellationToken ct = default)
-    {
+    public Task<EquipmentUsageView> RecordUsageAsync(CreateEquipmentUsageRequest request, Guid operationId, CancellationToken ct = default) =>
+        db.InTransactionAsync(() => RecordUsageCoreAsync(request, operationId, ct), ct);
+
+    private async Task<EquipmentUsageView> RecordUsageCoreAsync(CreateEquipmentUsageRequest request, Guid operationId, CancellationToken ct = default)
+{
         authorizer.Ensure(Permission.PostDocuments);
 
         var equipment = await db.Equipment.AsNoTracking()
@@ -110,6 +116,12 @@ public sealed class EquipmentService(
 
         var document = await posting.PostAsync(new PostingRequest(
             CompanyId, equipment.IsRented ? "EQRENT" : "EQOWN", request.UsageDate, operationId, project.Id, lines), ct);
+
+        // إعادة إرسال نفس الطلب: استخدام المعدة مسجّل للمستند نفسه، فلا تُحسب الساعات مرتين.
+        if (await db.EquipmentUsage.AsNoTracking()
+                .SingleOrDefaultAsync(u => u.CompanyId == CompanyId && u.DocumentId == document.Id, ct) is { } existing)
+            return new EquipmentUsageView(existing.Id, equipment.Id, equipment.Name, project.Id, project.Code,
+                existing.UsageDate, existing.Hours, existing.HourlyRate, existing.Amount, existing.DocumentId);
 
         var usage = new EquipmentUsage
         {
