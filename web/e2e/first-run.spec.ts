@@ -416,6 +416,16 @@ test('التجهيز ثم الدخول ثم الشاشات ثم الخروج ث�
   await page.getByTestId('login-password').fill(viewer.password);
   await page.getByTestId('login-submit').click();
 
+  // حساب جديد بكلمة مرور مؤقتة: الشاشة تطلب تغييرها، والواجهة البرمجية محجوبة قبل ذلك.
+  await expect(page.getByTestId('change-password-form')).toBeVisible();
+  const blockedBeforeChange = await page.request.get('/api/projects');
+  expect(blockedBeforeChange.status()).toBe(403);
+
+  await page.getByTestId('change-password-current').fill(viewer.password);
+  await page.getByTestId('change-password-new').fill('Web-Viewer-2028!');
+  await page.getByTestId('change-password-confirm').fill('Web-Viewer-2028!');
+  await page.getByTestId('change-password-submit').click();
+
   await expect(page.getByTestId('who')).toHaveText(viewer.name);
   await expect(page.getByTestId('nav-projects')).toBeVisible();
   await expect(page.getByTestId('nav-users')).toHaveCount(0);

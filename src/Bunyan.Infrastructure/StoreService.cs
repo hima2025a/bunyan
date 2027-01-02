@@ -160,6 +160,9 @@ public sealed class StoreService(
 {
         authorizer.Ensure(Permission.PostDocuments);
 
+        // قفل الحركة أولًا: طلبان متزامنان لترحيل نفس الحركة لا يمرّان معًا.
+        await db.LockStoreDocumentAsync(documentId, ct);
+
         var document = await db.StoreDocuments.Include(d => d.Lines)
             .SingleOrDefaultAsync(d => d.CompanyId == CompanyId && d.Id == documentId, ct)
             ?? throw new BunyanException(BunyanError.NotFound, "الحركة المخزنية غير موجودة.");
@@ -168,6 +171,9 @@ public sealed class StoreService(
             throw new BunyanException(BunyanError.DuplicateOperation, "الحركة مُرحَّلة بالفعل.");
         if (document.Lines.Count == 0)
             throw new BunyanException(BunyanError.InvalidRequest, "الحركة بلا بنود.");
+
+        // قفل الأصناف قبل قراءة أرصدتها: القراءة بعد القفل تحمل الرصيد الحالي لا صورة قديمة.
+        await db.LockStoreItemsAsync(document.Lines.Select(l => l.ItemId), ct);
 
         var items = await db.StoreItems
             .Where(i => i.CompanyId == CompanyId)

@@ -14,7 +14,10 @@ export const P = {
   ApproveDocuments: 64,
 } as const;
 
-export type Me = { displayName: string; permissions: Permission; userId: string; companyId: string };
+export type Me = {
+  displayName: string; permissions: Permission; userId: string; companyId: string;
+  mustChangePassword?: boolean;
+};
 export type SetupState = { isComplete: boolean; companyName: string | null };
 export type RoleSummary = { id: string; name: string; permissions: Permission; isSystem: boolean };
 export type UserSummary = {
@@ -333,6 +336,10 @@ export const api = {
       method: 'POST', body: JSON.stringify({ userName, password }),
     }),
   logout: () => request<{ signedOut: boolean }>('/api/auth/logout', { method: 'POST' }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ changed: boolean }>('/api/auth/change-password', {
+      method: 'POST', body: JSON.stringify({ currentPassword, newPassword }),
+    }),
 
   users: () => request<UserSummary[]>('/api/users'),
   roles: () => request<RoleSummary[]>('/api/roles'),

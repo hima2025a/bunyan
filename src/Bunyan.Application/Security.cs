@@ -91,7 +91,8 @@ public interface IAuthorizer
 }
 
 /// <summary>جلسة قائمة بعد التحقق من القاعدة: الصلاحيات الحالية للدور، والاسم المعروض.</summary>
-public sealed record SessionCheck(Guid UserId, Guid CompanyId, Permission Permissions, string DisplayName);
+public sealed record SessionCheck(
+    Guid UserId, Guid CompanyId, Permission Permissions, string DisplayName, bool MustChangePassword = false);
 
 /// <summary>
 /// يتحقق من جلسة قائمة أمام القاعدة في كل طلب: المستخدم ما زال نشطًا، وبصمة الأمان لم تتغيّر،

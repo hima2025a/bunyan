@@ -55,7 +55,21 @@ builder.Services.AddSingleton<SessionCookie>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddScoped<ISessionValidator, SessionValidationService>();
 
+const string MustChangePasswordKey = "Bunyan.MustChangePassword";
+
 var app = builder.Build();
+
+// HTTPS: يُفرض حين يُطلب صراحة (Security:RequireHttps) أو حين يكون عنوان https مُهيَّأ.
+// الافتراضي لا يفرضه، لأن تشغيله المحلي على http://localhost لا يحمل شهادة.
+var requireHttps = app.Configuration.GetValue<bool>("Security:RequireHttps")
+    || (app.Configuration["ASPNETCORE_URLS"] ?? "").Contains("https://", StringComparison.OrdinalIgnoreCase)
+    || (Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "").Contains("https://", StringComparison.OrdinalIgnoreCase);
+
+if (requireHttps)
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
 
 // القاعدة تُجهَّز مرة عند الإقلاع: Migrations + تحقق الحمايات، بنفس مسار التطبيق المكتبي.
 DatabaseStatus status;
@@ -124,7 +138,30 @@ app.Use(async (context, next) =>
             };
             cookie.Touch(context, refreshed,
                 force: refreshed.Permissions != ticket.Permissions || refreshed.DisplayName != ticket.DisplayName);
+
+            // كلمة المرور المؤقتة تُغيَّر قبل أي عمل: البوابة أدناه تمنع بقية المسارات.
+            context.Items[MustChangePasswordKey] = check.MustChangePassword;
         }
+    }
+
+    await next();
+});
+
+// بوابة كلمة المرور المؤقتة: مستخدم أُنشئ أو أُعيد تعيين كلمته لا يعمل قبل أن يغيّرها.
+// مسارات الدخول والخروج وتغيير كلمة المرور وحدها مسموحة.
+app.Use(async (context, next) =>
+{
+    if (context.Items[MustChangePasswordKey] is true
+        && context.Request.Path.StartsWithSegments("/api")
+        && !context.Request.Path.StartsWithSegments("/api/auth"))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new
+        {
+            error = "PasswordChangeRequired",
+            message = "يجب تغيير كلمة المرور المؤقتة قبل استخدام النظام.",
+        });
+        return;
     }
 
     await next();
@@ -237,8 +274,37 @@ app.MapPost("/api/auth/logout", async (IAuthenticationService authentication, IS
     return Results.Ok(new { signedOut = true });
 });
 
+app.MapPost("/api/auth/change-password", async (ChangePasswordBody body, IUserContext user,
+    IAuthenticationService authentication, SessionCookie cookie, HttpContext context, CancellationToken ct) =>
+{
+    if (user.UserId is not { } userId)
+        return Results.Json(new { error = "NotAuthenticated", message = "يجب تسجيل الدخول أولًا." }, statusCode: 401);
+
+    try
+    {
+        var result = await authentication.ChangePasswordAsync(
+            new ChangePasswordRequest(userId, body.CurrentPassword, body.NewPassword), ct);
+
+        // تغيير كلمة المرور يغيّر بصمة الأمان، فتُكتب كوكي جديدة وإلا انتهت الجلسة الحالية فورًا.
+        cookie.Write(context, result);
+        context.Items[MustChangePasswordKey] = false;
+        return Results.Ok(new { changed = true });
+    }
+    catch (BunyanException failure)
+    {
+        return Problem(failure);
+    }
+});
+
 app.MapGet("/api/auth/me", (IUserContext session, HttpContext context) => session.IsAuthenticated
-    ? Results.Ok(new { displayName = session.DisplayName, permissions = (int)session.Permissions, userId = session.UserId, companyId = session.CompanyId })
+    ? Results.Ok(new
+    {
+        displayName = session.DisplayName,
+        permissions = (int)session.Permissions,
+        userId = session.UserId,
+        companyId = session.CompanyId,
+        mustChangePassword = context.Items[MustChangePasswordKey] is true,
+    })
     : Results.Json(new
     {
         error = "NotAuthenticated",
@@ -947,6 +1013,8 @@ static async Task<IResult> Guard(Func<Task<IResult>> action)
 }
 
 record BackupRequest(string FileName);
+
+record ChangePasswordBody(string CurrentPassword, string NewPassword);
 
 record PartyActiveRequest(bool Active);
 

@@ -29,7 +29,8 @@ public sealed class SessionValidationService(BunyanDbContext db) : ISessionValid
         if (user.LockoutEndUtc is { } lockedUntil && lockedUntil > DateTime.UtcNow)
             return null;
 
-        return new SessionCheck(user.Id, user.CompanyId, user.Role?.Permissions ?? Permission.None, user.DisplayName);
+        return new SessionCheck(user.Id, user.CompanyId, user.Role?.Permissions ?? Permission.None,
+            user.DisplayName, user.MustChangePassword);
     }
 
     /// <summary>

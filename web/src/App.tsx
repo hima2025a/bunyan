@@ -52,6 +52,11 @@ export default function App() {
     return <LoginScreen onSignedIn={async () => { await refreshMe(); }} />;
   }
 
+  // كلمة مرور مؤقتة: لا يُفتح النظام قبل تغييرها.
+  if (me.mustChangePassword) {
+    return <ChangePasswordScreen displayName={me.displayName} onChanged={async () => { await refreshMe(); }} />;
+  }
+
   return (
     <Shell
       me={me}
@@ -110,6 +115,60 @@ function SetupScreen({ onDone }: { onDone: () => Promise<void> }) {
 
         {error && <p className="error" data-testid="setup-error">{error}</p>}
         <button type="submit" data-testid="setup-submit" disabled={busy}>{busy ? 'جارٍ التجهيز…' : 'إنشاء الشركة ومدير النظام'}</button>
+      </form>
+    </div>
+  );
+}
+
+function ChangePasswordScreen(
+  { displayName, onChanged }: { displayName: string; onChanged: () => Promise<void> },
+) {
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (next !== confirm) {
+      setError('كلمتا المرور الجديدتان غير متطابقتين.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await api.changePassword(current, next);
+      setError('');
+      await onChanged();
+    } catch (failure) {
+      setError(describe(failure));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="center">
+      <form className="card" onSubmit={submit} data-testid="change-password-form">
+        <h1>تغيير كلمة المرور</h1>
+        <p className="muted">
+          مرحبًا {displayName}. هذه كلمة مرور مؤقتة، اختر كلمة مرور جديدة قبل أن تبدأ العمل.
+        </p>
+        {error && <p className="error" data-testid="change-password-error">{error}</p>}
+        <label>كلمة المرور الحالية
+          <input type="password" data-testid="change-password-current" value={current}
+            onChange={(event) => setCurrent(event.target.value)} required />
+        </label>
+        <label>كلمة المرور الجديدة
+          <input type="password" data-testid="change-password-new" value={next}
+            onChange={(event) => setNext(event.target.value)} required />
+        </label>
+        <label>تأكيد كلمة المرور الجديدة
+          <input type="password" data-testid="change-password-confirm" value={confirm}
+            onChange={(event) => setConfirm(event.target.value)} required />
+        </label>
+        <button type="submit" data-testid="change-password-submit" disabled={busy}>حفظ ومتابعة</button>
       </form>
     </div>
   );

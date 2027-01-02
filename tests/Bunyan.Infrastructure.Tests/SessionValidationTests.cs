@@ -132,4 +132,29 @@ public sealed class SessionValidationTests
         Assert.NotEqual(stamp, refreshed.SecurityStamp);
         Assert.NotNull(await validator.ValidateAsync(userId, companyId, refreshed.SecurityStamp));
     }
+
+    [Fact]
+    public async Task A_new_user_must_change_the_temporary_password_before_working()
+    {
+        await using var t = await TestDb.CreateAsync();
+        await using var db = t.NewContext();
+        var (userId, companyId, stamp) = await CreateUserAsync(t, db, "session8", Permission.ViewAccounting);
+
+        var validator = new SessionValidationService(db);
+        var before = await validator.ValidateAsync(userId, companyId, stamp);
+        Assert.NotNull(before);
+        Assert.True(before!.MustChangePassword);
+
+        // تغيير كلمة المرور يرفع العلم ويغيّر البصمة، فتصدر جلسة جديدة بالبصمة الجديدة.
+        var auth = TestDb.Auth(db, t.Session);
+        var changed = await auth.ChangePasswordAsync(new ChangePasswordRequest(userId, "Session-User-2027!", "Session-User-2028!"));
+        Assert.True(changed.Success);
+
+        var after = await validator.ValidateAsync(userId, companyId, changed.SecurityStamp);
+        Assert.NotNull(after);
+        Assert.False(after!.MustChangePassword);
+
+        // والبصمة القديمة سقطت.
+        Assert.Null(await validator.ValidateAsync(userId, companyId, stamp));
+    }
 }
