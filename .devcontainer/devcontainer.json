@@ -1,0 +1,23 @@
+{
+  "name": "Bunyan (SQLite)",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:2-10.0",
+  "containerEnv": {
+    "BUNYAN_PROVIDER": "Sqlite",
+    "ASPNETCORE_URLS": "http://0.0.0.0:5099",
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+    "DOTNET_NOLOGO": "1"
+  },
+  "postCreateCommand": "bash .devcontainer/ensure-sdk.sh",
+  "postStartCommand": "nohup bash .devcontainer/start-bunyan.sh >/tmp/bunyan.log 2>&1 & sleep 1; echo 'Bunyan: السجل في /tmp/bunyan.log والمنفذ 5099'",
+  "waitFor": "postStartCommand",
+  "forwardPorts": [5099],
+  "portsAttributes": {
+    "5099": {
+      "label": "Bunyan",
+      "onAutoForward": "openBrowser",
+      "visibility": "public",
+      "requireLocalPort": false
+    }
+  },
+  "remoteUser": "vscode"
+}
